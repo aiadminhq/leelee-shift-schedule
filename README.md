@@ -1,2 +1,21 @@
-# leelee-shift-schedule
-李李班表助手 - Lee Lee Shift Schedule Assistant. 單檔 HTML 班表應用，支援排班、工時統計、特休計算與匯出。Open source for further development.
+# 李李班表助手 (Lee Lee Shift Schedule Assistant)
+
+單檔 HTML 班表應用，專為李李設計的排班、工時統計、特休計算與匯出工具。
+
+## 功能
+- 月曆排班（點日期選班別）
+- 工時統計與目標比對（31天175h / 30天167h / 2月159h，國定假日與特休每日 -8h）
+- 特休（年假）依勞基法第38條週年制計算
+- 台灣國定假日與補假顯示
+- 匯出 PNG 班表圖片與文字班表
+- 深淺色主題、多種配色
+- 資料可本地儲存或同步
+
+## 使用
+直接開啟 `index.html` 即可使用（雙擊或拖入瀏覽器）。
+
+## 開發
+此為開放代碼倉庫，歡迎貢獻。主要由 Lee Lee Grok Bot 負責後續編輯與開發。
+
+## 授權
+MIT License
