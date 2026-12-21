@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#101116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="李李助手">
+<title>李李班表與業績助手</title>
+<meta name="claude:search" content="手機版個人排班月曆與業績記錄工具：點日期選班別、計算當月工時目標與特休，並在「業績」分頁像簡易 Excel 一樣逐日輸入當日業績與成交 VIP 數，自動算出 VIP 獎金與本月總計。深色卡片介面、底部五個分頁，可匯出班表圖片、.xlsx 與 CSV。類似排班表、業績日報表、獎金試算表。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: phone-first single column — today strip, 7-col shift calendar, pinned hours bar, bottom tab nav. */
+:root{
+  --font-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --font-num:"Inter","Noto Sans TC",system-ui,sans-serif;
+  --fs:1;
+}
+body.dark{
+  --bg:#101116; --surface:#181920; --surface2:#20212A; --line:#2B2C37;
+  --text:#ECEDF3; --muted:#9799A8; --primary:#A996FF; --accent:#F4C350;
+  --danger:#FF7373; --sat:#86A8FF; --good:#5FD3A2;
+  --mixp:17%; --tone:#FFFFFF; --tonep:70%;
+  color-scheme:dark;
+}
+body.light{
+  --bg:#F3F4F8; --surface:#FFFFFF; --surface2:#EEEFF5; --line:#E1E3EB;
+  --text:#17181F; --muted:#666A7A; --primary:#6550E0; --accent:#C98A00;
+  --danger:#D92D2D; --sat:#2F62D9; --good:#17895A;
+  --mixp:26%; --tone:#000000; --tonep:66%;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-body);-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.app{max-width:520px;margin:0 auto;padding:12px 12px 176px}
+.app.no-sum{padding-bottom:96px}
+.num{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+
+/* header */
+.top{display:flex;align-items:center;gap:8px;padding:6px 2px 10px}
+.top h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.2px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top h1 small{font-weight:500;color:var(--muted);font-size:15px;margin-left:2px}
+.ico{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;flex:none}
+.ico svg{width:20px;height:20px}
+.pill{height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:14px;font-weight:500;flex:none}
+.sync{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.sync.on{background:var(--good)} .sync.busy{background:var(--accent)}
+
+.today{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px;font-size:14px}
+.today .tag{font-size:12px;color:var(--muted)}
+.today b{font-weight:700}
+.chipc{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-weight:700;font-size:13px;
+  background:color-mix(in srgb,var(--c) var(--mixp),var(--surface));color:color-mix(in srgb,var(--c) var(--tonep),var(--tone))}
+
+/* calendar */
+.wk{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px}
+.wk span{text-align:center;font-size:13px;color:var(--muted);padding:4px 0;font-weight:500}
+.wk .sun{color:var(--danger)} .wk .sat{color:var(--sat)}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;touch-action:pan-y}
+.cell{position:relative;min-height:calc(84px * var(--fs));border-radius:11px;border:1px solid var(--line);background:var(--surface);
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:6px 1px 5px;gap:1px;text-align:center;overflow:hidden}
+.cell.blank{background:transparent;border-color:transparent}
+.cell .d{font-family:var(--font-num);font-weight:600;font-size:calc(15px * var(--fs));line-height:1.15}
+.cell.sun .d{color:var(--danger)} .cell.sat .d{color:var(--sat)} .cell.hol .d{color:var(--danger)}
+.cell .cd{font-weight:800;font-size:calc(15px * var(--fs));line-height:1.3;margin-top:1px}
+.cell .t{font-family:var(--font-num);font-weight:600;font-size:calc(12px * var(--fs));line-height:1.3;letter-spacing:-.3px}
+.dayd{display:flex;align-items:center;gap:12px;border-radius:14px;padding:12px;margin-bottom:12px;background:color-mix(in srgb,var(--c) var(--mixp),var(--surface2));border:1px solid color-mix(in srgb,var(--c) 35%,transparent)}
+.dayd .bigc{font-weight:900;font-size:30px;min-width:44px;text-align:center;color:color-mix(in srgb,var(--c) var(--tonep),var(--tone))}
+.dayd .tm{display:flex;gap:16px}
+.dayd .tm div{display:flex;flex-direction:column}
+.dayd .tm small{font-size:12px;color:var(--muted)}
+.dayd .tm b{font-family:var(--font-num);font-size:24px;font-weight:800}
+.dayd .ex{font-size:12px;color:var(--muted);margin-top:4px}
+.cell.sh{background:color-mix(in srgb,var(--c) var(--mixp),var(--surface));border-color:color-mix(in srgb,var(--c) 34%,transparent)}
+.cell.sh .cd,.cell.sh .t{color:color-mix(in srgb,var(--c) var(--tonep),var(--tone))}
+.cell.sh .t{opacity:.9}
+.cell.today{box-shadow:inset 0 0 0 2px var(--primary)}
+.cell .hd{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--danger)}
+.cell .hn{font-size:calc(9.5px * var(--fs));color:var(--danger);line-height:1.1;margin-top:auto;white-space:nowrap}
+.cell .pend{color:var(--muted);font-size:12px;margin-top:6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.legend .chipc{font-weight:500;font-size:12px}
+.hint{font-size:12px;color:var(--muted);margin:6px 2px}
+
+/* summary bar */
+.sum{position:fixed;left:50%;transform:translateX(-50%);bottom:72px;width:min(496px,calc(100% - 24px));background:var(--surface);border:1px solid var(--line);
+  border-radius:18px;padding:12px 14px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;box-shadow:0 8px 24px rgba(0,0,0,.18);z-index:5}
+.sum .l{font-size:14px;font-weight:700}
+.sum .l small{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:2px}
+.sum .big{text-align:right;font-family:var(--font-num);font-weight:800;font-size:28px;color:var(--primary);line-height:1}
+.sum .big small{font-size:13px;color:var(--muted);font-weight:500;margin-left:3px}
+.bar{grid-column:1/-1;height:7px;border-radius:99px;background:var(--surface2);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;border-radius:99px;background:var(--primary)}
+.bar.over i{background:var(--accent)}
+.sum .meta{grid-column:1/-1;display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:4px}
+.sum .meta b{color:var(--text);font-family:var(--font-num)}
+
+/* nav */
+.nav{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);display:flex;justify-content:center;z-index:6;padding:6px 8px 10px}
+.nav .in{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:min(520px,100%);gap:4px}
+.nav button{border:0;background:transparent;border-radius:12px;padding:6px 0 4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;color:var(--muted)}
+.nav button svg{width:22px;height:22px}
+.nav button.on{color:var(--accent);background:var(--surface2)}
+
+/* cards & forms */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{font-size:16px;margin:0 0 10px;font-weight:700}
+.card h2 small{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.row:first-of-type{border-top:0}
+.row .k{color:var(--muted)}
+.row .v{font-family:var(--font-num);font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kpi{background:var(--surface2);border-radius:12px;padding:10px}
+.kpi .n{font-family:var(--font-num);font-weight:800;font-size:22px}
+.kpi .n small{font-size:12px;font-weight:500;color:var(--muted);margin-left:2px}
+.kpi .k{font-size:12px;color:var(--muted)}
+.btn{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface2);padding:0 14px;font-weight:600;font-size:15px}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.sm{height:34px;font-size:13px;padding:0 10px;border-radius:10px}
+.btn.warn{color:var(--danger)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.seg{display:inline-grid;grid-auto-flow:column;background:var(--surface2);border-radius:12px;padding:3px;gap:3px}
+.seg button{border:0;background:transparent;border-radius:9px;height:34px;padding:0 14px;font-size:14px;font-weight:600;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+label.f{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+label.f:first-of-type{border-top:0}
+input[type=text],input[type=date],input[type=number],input[type=time],select{height:36px;border-radius:9px;border:1px solid var(--line);background:var(--surface2);padding:0 8px;min-width:0}
+input[type=range]{accent-color:var(--primary)}
+.tg{position:relative;width:46px;height:28px;flex:none}
+.tg input{opacity:0;position:absolute;inset:0;margin:0}
+.tg span{position:absolute;inset:0;border-radius:99px;background:var(--surface2);border:1px solid var(--line);transition:.15s}
+.tg span::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:.15s}
+.tg input:checked+span{background:var(--primary);border-color:var(--primary)}
+.tg input:checked+span::after{left:21px;background:#fff}
+.tg input:focus-visible+span{outline:2px solid var(--primary);outline-offset:2px}
+.shrow{display:grid;grid-template-columns:34px 44px 1fr 62px;gap:6px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.shrow:first-child{border-top:0}
+.shrow .sub{grid-column:2/-1;display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px}
+.shrow input[type=color]{width:34px;height:34px;border:0;padding:0;background:none;border-radius:8px}
+.shrow input{width:100%}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl td{padding:7px 0;border-top:1px solid var(--line)}
+.tbl tr:first-child td{border-top:0}
+.tbl td:last-child,.tbl td.r{text-align:right;font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.stepper{display:inline-flex;align-items:center;gap:8px}
+.stepper button{width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--surface2);font-weight:700}
+.prog{height:8px;border-radius:99px;background:var(--surface2);overflow:hidden;margin:8px 0 4px}
+.prog i{display:block;height:100%;background:var(--good);border-radius:99px}
+.preview{width:100%;border-radius:14px;border:1px solid var(--line);display:block;background:#EDEFF5}
+.muted{color:var(--muted);font-size:13px}
+.hlist{margin:0;padding:0;list-style:none}
+.hlist li{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.hlist li:first-child{border-top:0}
+.hlist .b{color:var(--muted)}
+
+/* sheet */
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:none;align-items:flex-end;justify-content:center}
+.mask.open{display:flex}
+.sheet{width:min(520px,100%);background:var(--surface);border-radius:22px 22px 0 0;padding:14px 14px 22px;max-height:88%;overflow:auto;animation:up .18s ease-out}
+@keyframes up{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.sheet{animation:none}}
+.sheet .hdr{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.sheet .hdr h3{margin:0;font-size:18px;flex:1}
+.sheet .hdr .hol{color:var(--danger);font-size:13px;font-weight:500}
+.picks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pick{border-radius:14px;border:1.5px solid color-mix(in srgb,var(--c) 40%,transparent);background:color-mix(in srgb,var(--c) var(--mixp),var(--surface));
+  padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:76px}
+.pick .cd{font-weight:800;font-size:20px;color:color-mix(in srgb,var(--c) var(--tonep),var(--tone))}
+.pick .nm{font-size:12px;color:color-mix(in srgb,var(--c) var(--tonep),var(--tone))}
+.pick .t{font-family:var(--font-num);font-size:13px;font-weight:700;color:var(--text)}
+.pick .h{font-family:var(--font-num);font-size:11px;color:var(--muted)}
+.pick.cur{box-shadow:0 0 0 2px var(--primary)}
+.pick.clear{--c:#8A8C99}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:40;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%}
+.toast.show{opacity:1}
+.hidden{display:none !important}
+
+/* sales */
+.cell .sdot{position:absolute;top:5px;left:5px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.kpi4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.kpi4 .kpi .n{font-size:21px;overflow-wrap:anywhere}
+.kpi4 .kpi.tot{background:color-mix(in srgb,var(--primary) 18%,var(--surface2))}
+.kpi4 .kpi.tot .n{color:var(--primary)}
+.kpi4 .kpi .k b{color:var(--text);font-family:var(--font-num)}
+.kpi input.unit{width:100%;height:34px;margin-top:2px;font-family:var(--font-num);font-weight:800;font-size:19px;color:var(--accent);background:var(--surface);text-align:right}
+.qe{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.qe .fl{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.qe .full{grid-column:1/-1}
+.qe input{height:44px;font-size:16px;width:100%}
+.money{font-family:var(--font-num);font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.vipst{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:6px;align-items:center}
+.vipst button{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface2);font-weight:800;font-size:16px}
+.vipst button.plus{background:var(--accent);border-color:var(--accent);color:#1a1405}
+.vipst b{text-align:center;font-family:var(--font-num);font-size:24px;font-weight:800}
+.qsum{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--surface2);border-radius:12px;padding:10px 12px;font-size:14px}
+.qsum b{font-family:var(--font-num)}
+.qsum .g{color:var(--accent)}
+.xl{overflow-x:auto;border:1px solid var(--line);border-radius:12px;-webkit-overflow-scrolling:touch}
+.xl table{border-collapse:separate;border-spacing:0;width:100%;min-width:560px;font-size:14px}
+.xl th,.xl td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:0;height:40px}
+.xl th:last-child,.xl td:last-child{border-right:0}
+.xl thead th{background:var(--surface2);color:var(--muted);font-weight:600;font-size:12px;padding:0 8px;text-align:right;position:sticky;top:0}
+.xl thead th:first-child,.xl thead th:last-child{text-align:left}
+.xl td.dt{position:sticky;left:0;z-index:1;background:var(--surface);padding:0 8px;white-space:nowrap;width:74px}
+.xl td.dt b{font-family:var(--font-num);font-weight:700}
+.xl td.dt small{display:block;font-size:11px;color:var(--muted);line-height:1.1}
+.xl tr.we td.dt b{color:var(--danger)}
+.xl tr.td td.dt{box-shadow:inset 3px 0 0 var(--primary)}
+.xl td.calc{white-space:nowrap;background:color-mix(in srgb,var(--surface2) 70%,var(--surface));text-align:right;padding:0 8px;font-family:var(--font-num);font-variant-numeric:tabular-nums;color:var(--muted)}
+.xl td.calc.t{color:var(--text);font-weight:700}
+.xl td input{width:100%;height:39px;border:0;border-radius:0;background:transparent;padding:0 8px;font-size:15px}
+.xl td input:focus{outline:2px solid var(--primary);outline-offset:-2px;background:var(--surface2)}
+.xl td input.vipc{text-align:center;font-family:var(--font-num);font-weight:700}
+.xl td.nt input{min-width:110px}
+.xl tfoot td{white-space:nowrap;background:var(--surface2);font-weight:800;border-bottom:0;padding:0 8px;text-align:right;font-family:var(--font-num)}
+.xl tfoot td.dt{background:var(--surface2);font-family:var(--font-body)}
+.xl tfoot td.g{color:var(--primary)}
+.sbox{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.sbox h4{margin:0 0 8px;font-size:14px;display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between}
+.sbox h4 span{font-weight:500;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body class="dark">
+<div class="app" id="app">
+  <!-- CALENDAR -->
+  <section id="v-cal">
+    <div class="top">
+      <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/></svg></div>
+      <h1 id="title"></h1>
+      <span class="sync" id="sync" title="同步狀態"></span>
+      <button class="ico" id="prev" aria-label="上個月"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="ico" id="next" aria-label="下個月"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <div class="today" id="today"></div>
+    <div class="wk" id="wk"></div>
+    <div class="grid" id="grid"></div>
+    <div class="legend" id="legend"></div>
+    <p class="hint">點日期選班別，也可在同一面板記錄當日業績與 VIP；黃點表示該日已有業績紀錄。開啟「連續輸入」後選完自動跳下一天。左右滑動切換月份。</p>
+  </section>
+
+  <!-- SALES -->
+  <section id="v-sales" class="hidden"></section>
+
+  <!-- STATS -->
+  <section id="v-stats" class="hidden"></section>
+  <!-- EXPORT -->
+  <section id="v-export" class="hidden"></section>
+  <!-- SETTINGS -->
+  <section id="v-settings" class="hidden"></section>
+</div>
+
+<div class="sum" id="sum"></div>
+
+<nav class="nav"><div class="in" id="nav">
+  <button data-v="cal" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>日曆</button>
+  <button data-v="sales"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9.2c-.5-1-1.6-1.6-3-1.6-1.7 0-3 .9-3 2.2 0 3 6 1.5 6 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3.1-1.7M12 6v1.6M12 16.4V18"/></svg>業績</button>
+  <button data-v="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 20V12M12 20V5M18 20v-9"/></svg>統計</button>
+  <button data-v="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>匯出</button>
+  <button data-v="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>設定</button>
+</div></nav>
+
+<div class="mask" id="mask"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<input type="file" id="importFile" accept="application/json,.json" class="hidden">
+
+<script>
+"use strict";
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(2,'0');
+const key=(y,m,d)=>`${y}-${pad(m+1)}-${pad(d)}`;
+const ym=(y,m)=>`${y}-${pad(m+1)}`;
+const WD=['日','一','二','三','四','五','六'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtH=h=>(Math.round(h*10)/10).toString();
+const parseD=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const dkey=dt=>key(dt.getFullYear(),dt.getMonth(),dt.getDate());
+const addM=(dt,n)=>{const d=new Date(dt);const day=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+n);d.setDate(Math.min(day,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()));return d};
+const addD=(dt,n)=>{const d=new Date(dt);d.setDate(d.getDate()+n);return d};
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),2200)}
+
+/* ---------- Taiwan holidays (勞基法第37條 / 紀念日及節日實施條例；補假依人事總處 115、116 年辦公日曆表) ---------- */
+// [全名, 簡稱, h=國定假日 b=政府補假, 春節最低5天]
+const HOL={
+ '2026-09-25':['中秋節','中秋','h'],'2026-09-28':['教師節','教師節','h'],
+ '2026-10-09':['國慶日補假','補假','b'],'2026-10-10':['國慶日','國慶','h'],
+ '2026-10-25':['臺灣光復節','光復節','h'],'2026-10-26':['光復節補假','補假','b'],
+ '2026-12-25':['行憲紀念日','行憲','h'],
+ '2027-01-01':['開國紀念日','元旦','h'],
+ '2027-02-04':['小年夜','小年夜','h',1],'2027-02-05':['除夕','除夕','h',1],
+ '2027-02-06':['春節初一','初一','h',1],'2027-02-07':['春節初二','初二','h',1],'2027-02-08':['春節初三','初三','h',1],
+ '2027-02-09':['春節補假','補假','b'],'2027-02-10':['春節補假','補假','b'],
+ '2027-02-28':['和平紀念日','228','h'],'2027-03-01':['和平紀念日補假','補假','b'],
+ '2027-04-04':['兒童節','兒童節','h'],'2027-04-05':['清明節','清明','h'],'2027-04-06':['兒童節補假','補假','b'],
+ '2027-04-30':['勞動節補假','補假','b'],'2027-05-01':['勞動節','勞動節','h'],
+ '2027-06-09':['端午節','端午','h'],'2027-09-15':['中秋節','中秋','h'],'2027-09-28':['教師節','教師節','h'],
+ '2027-10-10':['國慶日','國慶','h'],'2027-10-11':['國慶日補假','補假','b'],'2027-10-25':['臺灣光復節','光復節','h'],
+ '2027-12-24':['行憲紀念日補假','補假','b'],'2027-12-25':['行憲紀念日','行憲','h'],'2027-12-31':['開國紀念日補假','補假','b']
+};
+// 公司試算表的「國定假日」扣抵天數（每天 -8h）
+const HOL_COUNT_DEFAULT={'2026-10':2,'2026-11':0,'2026-12':1,'2027-01':1,'2027-02':8,'2027-03':0,'2027-04':3,'2027-05':1,'2027-06':1};
+
+/* ---------- defaults ---------- */
+function defaults(){
+  const seq='A B B OFF M A B OFF OFF B B a A M OFF OFF B B O B A B OFF B A OFF M O M OFF'.split(' ');
+  const schedule={}; seq.forEach((id,i)=>schedule[key(2026,10,i+1)]=id);
+  return {
+    v:1, updatedAt:0, nickname:'李李', hireDate:'2025-09-01', theme:'dark', fontScale:1, weekStart:0,
+    contEntry:true, exportNote:'時間僅供參考，實際以店內安排為主',
+    shifts:[
+      {id:'A',label:'A',name:'日班',hours:9,start:'10:30',end:'19:30',rest:'1小時',color:'#2DB7A6',kind:'work'},
+      {id:'a',label:'a',name:'短日班',hours:6.5,start:'10:30',end:'17:00',rest:'30分鐘',color:'#3DBE6E',kind:'work'},
+      {id:'B',label:'B',name:'晚班',hours:6.5,start:'15:30',end:'22:00',rest:'30分鐘',color:'#F0845C',kind:'work'},
+      {id:'M',label:'中',name:'中班',hours:6.5,start:'13:30',end:'20:00',rest:'30分鐘',color:'#D6B300',kind:'work'},
+      {id:'O',label:'全',name:'全天班',hours:11.5,start:'10:30',end:'22:00',rest:'1.5小時（可兩段休）',color:'#9A7BF0',kind:'work'},
+      {id:'OFF',label:'休',name:'休假',hours:0,start:'',end:'',rest:'',color:'#E8589C',kind:'off'},
+      {id:'SP',label:'特',name:'特休',hours:0,start:'',end:'',rest:'',color:'#4F8EF7',kind:'leave'}
+    ],
+    schedule, holidayCounts:{...HOL_COUNT_DEFAULT},
+    vipBonusUnit:700, sales:{}
+  };
+}
+// v1 → v2：補上 vipBonusUnit 與 sales，不動 shifts / schedule
+function migrate(o){
+  if(!o)return o;
+  if(!(typeof o.vipBonusUnit==='number'&&o.vipBonusUnit>=0))o.vipBonusUnit=700;
+  if(!o.sales||typeof o.sales!=='object'||Array.isArray(o.sales))o.sales={};
+  for(const k of Object.keys(o.sales)){const r=o.sales[k]||{};o.sales[k]={amount:Math.max(0,Math.round(+r.amount||0)),vipCount:Math.max(0,Math.round(+r.vipCount||0)),note:String(r.note??'')}}
+  o.v=2;return o;
+}
+
+/* ---------- state & persistence ---------- */
+const LS='leelee-shift-v1';
+let S=null;
+function loadLocal(){try{const r=localStorage.getItem(LS);if(!r)return null;const o=JSON.parse(r);return (o&&o.shifts&&o.schedule)?o:null}catch(e){return null}}
+function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
+const local=loadLocal();
+S=migrate(local||defaults());
+
+let db=null, uid=null, ref=null, writing=false, dirty=false, wtimer=null, dl=null;
+function setSync(st){const el=$('#sync');el.className='sync'+(st==='on'?' on':st==='busy'?' busy':'');el.title=st==='on'?'已同步到你的帳號':st==='busy'?'同步中':'僅存在此瀏覽器'}
+function commit(){S.updatedAt=Date.now();saveLocal();if(ref){dirty=true;clearTimeout(wtimer);wtimer=setTimeout(flush,1000)}}
+async function flush(){
+  if(!ref||writing||!dirty)return; writing=true;dirty=false;setSync('busy');
+  try{await ref.set(JSON.parse(JSON.stringify(S)));setSync('on')}
+  catch(e){setSync('off');if(e&&e.code==='invalid_argument'){ref=null}}
+  writing=false; if(dirty)flush();
+}
+async function bootCloud(){
+  try{
+    const [u,d,dw]=await Promise.all([claude.use('user'),claude.use('db'),claude.use('downloads')]);
+    dl=dw; if(view==='export')renderExport();
+    if(!u||!d)return; uid=await u.id(); if(!uid)return; db=d;
+    ref=db.doc('data/users/'+uid+'/state'); setSync('busy');
+    const snap=await Promise.race([ref.get(),new Promise((_,r)=>setTimeout(()=>r({code:'timeout'}),10000))]);
+    if(snap.exists){
+      const remote=JSON.parse(JSON.stringify(snap.data()));
+      if(remote.shifts&&remote.schedule&&(!local||(remote.updatedAt||0)>(S.updatedAt||0))){S=migrate(remote);saveLocal();renderAll();setSync('on');return}
+    }
+    dirty=true;await flush();
+  }catch(e){setSync('off')}
+}
+
+/* ---------- derived ---------- */
+const smap=()=>Object.fromEntries(S.shifts.map(s=>[s.id,s]));
+function holCount(y,m){const k=ym(y,m);if(S.holidayCounts&&k in S.holidayCounts)return S.holidayCounts[k];return Object.keys(HOL).filter(d=>d.startsWith(k)&&HOL[d][2]==='h').length}
+function monthStats(y,m){
+  const dim=new Date(y,m+1,0).getDate(),mp=smap();let hours=0,work=0,off=0,leave=0,unset=0;const counts={};
+  for(let d=1;d<=dim;d++){const sh=mp[S.schedule[key(y,m,d)]];if(!sh){unset++;continue}
+    counts[sh.id]=(counts[sh.id]||0)+1;hours+=+sh.hours||0;
+    if(sh.kind==='work')work++;else if(sh.kind==='leave'){leave++;off++}else off++}
+  const base=m===1?159:(dim===31?175:167),hol=holCount(y,m),target=base-8*(hol+leave);
+  return {dim,hours,work,off,leave,unset,counts,base,hol,target,diff:hours-target};
+}
+const ent=y=>y>=10?Math.min(30,15+(y-9)):y>=5?15:y>=3?14:y>=2?10:y>=1?7:3;
+function leaveInfo(){
+  const H=parseD(S.hireDate),T=today0();
+  let months=(T.getFullYear()-H.getFullYear())*12+(T.getMonth()-H.getMonth());if(T.getDate()<H.getDate())months--;
+  const yrs=Math.floor(months/12),seniority=`${yrs} 年 ${months%12} 個月`;
+  const m6=addM(H,6);
+  if(T<m6)return {pre:true,seniority,next:m6,nextDays:3};
+  let start,end,days,next,nextDays;
+  if(yrs<1){start=m6;end=addD(addM(H,12),-1);days=3;next=addM(H,12);nextDays=7}
+  else{start=addM(H,12*yrs);end=addD(addM(H,12*(yrs+1)),-1);days=ent(yrs);next=addM(H,12*(yrs+1));nextDays=ent(yrs+1)}
+  const mp=smap(),sk=dkey(start),ek=dkey(end);
+  const used=Object.entries(S.schedule).filter(([k,id])=>k>=sk&&k<=ek&&mp[id]&&mp[id].kind==='leave').length;
+  return {pre:false,seniority,start,end,days,used,left:days-used,next,nextDays};
+}
+function today0(){const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate())}
+const fmtD=dt=>`${dt.getFullYear()}/${dt.getMonth()+1}/${dt.getDate()}`;
+
+/* ---------- theme ---------- */
+function applyTheme(){
+  let t=S.theme;
+  if(t==='auto'){const dt=document.documentElement.dataset.theme;t=dt||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}
+  document.body.className=t;document.documentElement.style.setProperty('--fs',S.fontScale||1);
+  document.querySelector('meta[name=theme-color]').content=t==='dark'?'#101116':'#F3F4F8';
+}
+
+/* ---------- views ---------- */
+let view='cal';const T0=today0();let cy=T0.getFullYear(),cm=T0.getMonth();
+function setView(v){view=v;['cal','sales','stats','export','settings'].forEach(x=>$('#v-'+x).classList.toggle('hidden',x!==v));
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  $('#sum').classList.toggle('hidden',v!=='cal');$('#app').classList.toggle('no-sum',v!=='cal');
+  renderView();window.scrollTo(0,0)}
+function renderView(){({cal:renderCal,sales:renderSales,stats:renderStats,export:renderExport,settings:renderSettings})[view]()}
+function renderAll(){applyTheme();renderView()}
+
+function shiftLine(sh){return sh.kind==='work'?`${sh.start}–${sh.end}`:sh.name}
+
+function renderCal(){
+  $('#title').innerHTML=`${cy}年${cm+1}月 <small>(${esc(S.nickname)})</small>`;
+  const ws=S.weekStart||0;
+  $('#wk').innerHTML=[...Array(7)].map((_,i)=>{const d=(ws+i)%7;return `<span class="${d===0?'sun':d===6?'sat':''}">週${WD[d]}</span>`}).join('');
+  const mp=smap(),first=(new Date(cy,cm,1).getDay()-ws+7)%7,dim=new Date(cy,cm+1,0).getDate(),tk=dkey(today0());
+  let h='';for(let i=0;i<first;i++)h+='<div class="cell blank"></div>';
+  for(let d=1;d<=dim;d++){
+    const k=key(cy,cm,d),sh=mp[S.schedule[k]],dow=new Date(cy,cm,d).getDay(),hol=HOL[k];
+    const cls=['cell',dow===0?'sun':'',dow===6?'sat':'',hol&&hol[2]==='h'?'hol':'',k===tk?'today':'',sh?'sh':''].join(' ');
+    let inner=`<span class="d">${d}</span>`;
+    if(sh){inner+= sh.kind==='work'?`<span class="cd">${esc(sh.label)}</span><span class="t">${esc(sh.start)}<br>${esc(sh.end)}</span>`:`<span class="cd" style="margin-top:8px">${esc(sh.name)}</span>`}
+    else inner+=`<span class="pend">·</span>`;
+    if(hol)inner+=`<span class="hd"></span><span class="hn">${esc(hol[1])}</span>`;
+    if(S.sales[k])inner+=`<span class="sdot"></span>`;
+    h+=`<button class="${cls}" data-k="${k}" ${sh?`style="--c:${sh.color}"`:''} aria-label="${cm+1}月${d}日 ${sh?esc(sh.name):'未排班'}">${inner}</button>`;
+  }
+  $('#grid').innerHTML=h;
+  // today strip
+  const tsh=mp[S.schedule[tk]],nk=dkey(addD(today0(),1)),nsh=mp[S.schedule[nk]],td=today0();
+  const chip=sh=>sh?`<span class="chipc" style="--c:${sh.color}">${esc(sh.label)} ${esc(sh.name)}</span>`:'<span class="muted">未排班</span>';
+  $('#today').innerHTML=`<div style="flex:1"><div class="tag">今天 ${td.getMonth()+1}/${td.getDate()}（${WD[td.getDay()]}）</div><div style="display:flex;gap:6px;align-items:center;margin-top:3px">${chip(tsh)} ${tsh&&tsh.kind==='work'?`<span class="num">上班 <b>${tsh.start}</b> · 下班 <b>${tsh.end}</b></span>`:''}</div></div>
+    <div style="text-align:right"><div class="tag">明天</div><div style="margin-top:3px">${chip(nsh)}</div></div>`;
+  $('#legend').innerHTML=S.shifts.map(s=>`<span class="chipc" style="--c:${s.color}">${esc(s.label)} ${esc(s.name)}${s.kind==='work'?` · ${s.hours}h`:''}</span>`).join('');
+  renderSum();
+}
+function renderSum(){
+  const st=monthStats(cy,cm),pct=st.target>0?Math.min(100,st.hours/st.target*100):0;
+  const diff=st.diff,ds=(diff>0?'+':'')+fmtH(diff);
+  $('#sum').innerHTML=`<div class="l">本月工時<small>${cm+1}月1日 – ${cm+1}月${st.dim}日 · 目標 ${st.target}h</small></div>
+   <div class="big">${fmtH(st.hours)}<small>/ ${st.target} h</small></div>
+   <div class="bar ${diff>0?'over':''}"><i style="width:${pct}%"></i></div>
+   <div class="meta"><span>上班 <b>${st.work}</b> 天</span><span>休假 <b>${st.off}</b> 天</span><span>待定 <b>${st.unset}</b> 天</span><span>差額 <b>${ds}h</b></span></div>`;
+}
+
+/* day sheet */
+let sheetKey=null;
+function dayDetail(sh){
+  if(!sh)return `<div class="dayd" style="--c:#8A8C99"><span class="bigc">—</span><div><b>尚未排班</b><div class="ex">從下方選擇班別</div></div></div>`;
+  if(sh.kind!=='work')return `<div class="dayd" style="--c:${sh.color}"><span class="bigc">${esc(sh.label)}</span><div><b style="font-size:20px">${esc(sh.name)}</b><div class="ex">${sh.kind==='leave'?'整日特休，當月目標扣 8h':'整日休假，不計工時'}</div></div></div>`;
+  return `<div class="dayd" style="--c:${sh.color}"><span class="bigc">${esc(sh.label)}</span><div><div class="tm"><div><small>上班</small><b>${esc(sh.start)}</b></div><div><small>下班</small><b>${esc(sh.end)}</b></div></div>
+    <div class="ex">${esc(sh.name)} · ${sh.hours}h${sh.rest?` · 休息 ${esc(sh.rest)}`:''}</div></div></div>`;
+}
+function openDay(k){
+  sheetKey=k;const dt=parseD(k),hol=HOL[k],cur=S.schedule[k];
+  $('#sheet').innerHTML=`<div class="hdr"><h3>${dt.getMonth()+1}月${dt.getDate()}日（${WD[dt.getDay()]}）</h3>${hol?`<span class="hol">${esc(hol[0])}${hol[3]?' · 春節最低5天':''}</span>`:''}
+    <button class="ico" id="shClose" aria-label="關閉"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    ${dayDetail(smap()[cur])}
+    <div class="picks">${S.shifts.map(s=>`<button class="pick ${cur===s.id?'cur':''}" data-id="${esc(s.id)}" style="--c:${s.color}"><span class="cd">${esc(s.label)}</span><span class="nm">${esc(s.name)}</span><span class="t">${s.kind==='work'?`${s.start}–${s.end}`:(s.kind==='leave'?'整日特休':'整日休假')}</span><span class="h">${s.kind==='work'?`${s.hours}h`:(s.kind==='leave'?'扣目標 8h':'0h')}</span></button>`).join('')}
+    <button class="pick clear" data-id=""><span class="cd">—</span><span class="nm">清除</span><span class="t">未排班</span><span class="h">&nbsp;</span></button></div>
+    <label class="f" style="margin-top:12px;border-top:1px solid var(--line)"><span>連續輸入（選完自動跳下一天）</span><span class="tg"><input type="checkbox" id="cont" ${S.contEntry?'checked':''}><span></span></span></label>
+    <div class="sbox"><h4>當日業績與 VIP<span id="d-sum"></span></h4>
+      <div class="qe">
+        <label class="fl">當日業績（元）<input type="text" id="d-amt" class="money" inputmode="numeric" autocomplete="off" placeholder="0" value="${fmtIn(sget(k).amount)}"></label>
+        <div class="fl">成交 VIP 數<div class="vipst"><button data-dv="-1" aria-label="VIP 減 1">−1</button><b id="d-vip">${sget(k).vipCount}</b><button class="plus" data-dv="1" aria-label="VIP 加 1">+1</button></div></div>
+      </div></div>`;
+  daySum();
+  $('#mask').classList.add('open');
+}
+function daySum(){const el=$('#d-sum');if(!el||!sheetKey)return;const r=sget(sheetKey),b=r.vipCount*unit();
+  el.textContent=`VIP 獎金 ${money(b)} · 總計 ${money(r.amount+b)}`;const v=$('#d-vip');if(v)v.textContent=r.vipCount}
+$('#mask').addEventListener('input',e=>{if(e.target.id==='d-amt'&&sheetKey){sset(sheetKey,{amount:parseAmt(e.target.value)});daySum();renderCal()}});
+function closeDay(){$('#mask').classList.remove('open');sheetKey=null}
+$('#mask').addEventListener('click',e=>{
+  if(e.target.id==='mask'||e.target.closest('#shClose'))return closeDay();
+  const dv=e.target.closest('[data-dv]');
+  if(dv&&sheetKey){sset(sheetKey,{vipCount:sget(sheetKey).vipCount+(+dv.dataset.dv)});daySum();renderCal();if(+dv.dataset.dv>0)toast(`+1 VIP，獎金 +${money(unit())}`);return}
+  const p=e.target.closest('.pick');if(!p||!sheetKey)return;
+  const id=p.dataset.id;if(id)S.schedule[sheetKey]=id;else delete S.schedule[sheetKey];commit();
+  const dt=parseD(sheetKey);
+  if(S.contEntry){const n=addD(dt,1);if(n.getMonth()!==cm||n.getFullYear()!==cy){cy=n.getFullYear();cm=n.getMonth()}renderCal();openDay(dkey(n))}
+  else{renderCal();closeDay()}
+});
+$('#mask').addEventListener('change',e=>{if(e.target.id==='cont'){S.contEntry=e.target.checked;commit()}});
+$('#grid').addEventListener('click',e=>{const c=e.target.closest('.cell[data-k]');if(c)openDay(c.dataset.k)});
+function shiftMonth(n){cm+=n;if(cm<0){cm=11;cy--}if(cm>11){cm=0;cy++}renderView()}
+$('#prev').onclick=()=>shiftMonth(-1);$('#next').onclick=()=>shiftMonth(1);
+let tx=null,tyy=null;
+$('#grid').addEventListener('touchstart',e=>{tx=e.touches[0].clientX;tyy=e.touches[0].clientY},{passive:true});
+$('#grid').addEventListener('touchend',e=>{if(tx==null)return;const dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-tyy;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)shiftMonth(dx<0?1:-1);tx=null});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDay()});
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)});
+
+/* ---------- sales & VIP bonus ---------- */
+function unit(){return Math.max(0,Math.round(+S.vipBonusUnit||0))}
+function money(n){return 'NT$ '+Math.round(n||0).toLocaleString('zh-TW')}
+function fmtIn(n){return n?Math.round(n).toLocaleString('zh-TW'):''}
+function parseAmt(s){const n=parseInt(String(s).replace(/[^\d]/g,''),10);return isFinite(n)?n:0}
+function parseVip(s){s=String(s).trim();if(/^(y|yes|是|vip)$/i.test(s))return 1;return parseAmt(s)}
+function sget(k){return S.sales[k]||{amount:0,vipCount:0,note:''}}
+function sset(k,patch){
+  const o={...sget(k),...patch};
+  o.amount=Math.max(0,Math.round(+o.amount||0));o.vipCount=Math.max(0,Math.round(+o.vipCount||0));o.note=String(o.note||'').slice(0,60);
+  if(!o.amount&&!o.vipCount&&!o.note.trim())delete S.sales[k];else S.sales[k]=o;
+  commit();
+}
+function salesStats(y,m){
+  const dim=new Date(y,m+1,0).getDate();let amount=0,vip=0,days=0;
+  for(let d=1;d<=dim;d++){const r=S.sales[key(y,m,d)];if(!r)continue;amount+=r.amount;vip+=r.vipCount;if(r.amount>0)days++}
+  const bonus=vip*unit();return {dim,amount,vip,bonus,total:amount+bonus,days};
+}
+let sd=null,clearArm=false;
+function salesDefaultDay(){const t=today0();return (t.getFullYear()===cy&&t.getMonth()===cm)?dkey(t):key(cy,cm,1)}
+function renderSales(){
+  if(!sd||!sd.startsWith(ym(cy,cm)))sd=salesDefaultDay();
+  clearArm=false;
+  const mp=smap(),dim=new Date(cy,cm+1,0).getDate(),tk=dkey(today0());
+  let rows='';
+  for(let d=1;d<=dim;d++){
+    const k=key(cy,cm,d),dow=new Date(cy,cm,d).getDay(),sh=mp[S.schedule[k]],r=sget(k),hol=HOL[k];
+    rows+=`<tr data-k="${k}" class="${dow===0||dow===6||(hol&&hol[2]==='h')?'we':''} ${k===tk?'td':''}">
+      <td class="dt"><b>${cm+1}/${d}</b>（${WD[dow]}）<small>${sh?esc(sh.label+' '+sh.name):'未排班'}</small></td>
+      <td><input class="money cin" data-f="amount" inputmode="numeric" autocomplete="off" value="${fmtIn(r.amount)}" aria-label="${cm+1}/${d} 當日業績"></td>
+      <td><input class="vipc cin" data-f="vipCount" inputmode="numeric" autocomplete="off" value="${r.vipCount||''}" aria-label="${cm+1}/${d} 成交 VIP 數"></td>
+      <td class="calc" data-c="bonus"></td>
+      <td class="calc t" data-c="total"></td>
+      <td class="nt"><input class="cin" data-f="note" autocomplete="off" maxlength="60" value="${esc(r.note)}" aria-label="${cm+1}/${d} 備註"></td></tr>`;
+  }
+  const first=key(cy,cm,1),last=key(cy,cm,dim);
+  $('#v-sales').innerHTML=monthNav()+`
+  <div class="card"><h2>本月業績與 VIP 獎金</h2>
+    <div class="kpi4">
+      <div class="kpi"><div class="n" id="kp-amt"></div><div class="k">本月業績總額</div></div>
+      <div class="kpi"><div class="n" id="kp-bonus" style="color:var(--accent)"></div><div class="k">VIP 獎金 · <b id="kp-vip"></b> 筆</div></div>
+      <div class="kpi tot"><div class="n" id="kp-total"></div><div class="k">本月總計（業績＋獎金）</div></div>
+      <div class="kpi"><label class="k" for="vipUnit">VIP 單筆獎金（元）</label><input type="number" id="vipUnit" class="unit" min="0" step="50" inputmode="numeric" value="${unit()}"></div>
+    </div>
+  </div>
+  <div class="card"><h2>當日快速輸入<small id="q-shift"></small></h2>
+    <div class="qe">
+      <label class="fl full">日期<input type="date" id="q-date" min="${first}" max="${last}" value="${sd}"></label>
+      <label class="fl">當日業績（元）<input type="text" id="q-amt" class="money" inputmode="numeric" autocomplete="off" placeholder="0"></label>
+      <div class="fl">成交 VIP 數<div class="vipst"><button data-qv="-1" aria-label="VIP 減 1">−1</button><b id="q-vip">0</b><button class="plus" data-qv="1" aria-label="VIP 加 1">+1</button></div></div>
+      <label class="fl full">備註（選填）<input type="text" id="q-note" maxlength="60" autocomplete="off" placeholder="例如：週年慶客單"></label>
+      <div class="qsum" id="q-sum"></div>
+    </div>
+  </div>
+  <div class="card"><h2>每日明細<small>點格直接輸入 · Enter 跳下一列 · Tab 跳下一格</small></h2>
+    <div class="xl"><table id="stbl"><thead><tr><th>日期</th><th>當日業績（元）</th><th style="text-align:center">VIP 數</th><th>VIP 獎金</th><th>當日總計</th><th>備註</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td class="dt">本月合計</td><td id="ft-amt"></td><td id="ft-vip" style="text-align:center"></td><td id="ft-bonus"></td><td id="ft-total" class="g"></td><td></td></tr></tfoot></table></div>
+    <p class="muted" style="margin:8px 0 0">白底格可輸入；灰底格為公式自動計算（VIP 獎金 = VIP 數 × 單筆獎金，當日總計 = 業績 + VIP 獎金）。</p>
+  </div>
+  <div class="card"><h2>匯出與管理</h2>
+    <div class="btns">
+      ${dl?`<button class="btn pri" id="xlsxOut" style="flex:1">匯出 Excel（.xlsx 含公式）</button><button class="btn" id="csvOut" style="flex:1">匯出 CSV</button>`:''}
+      <button class="btn" id="tsvCopy" style="flex:1">複製表格（貼到 Excel）</button>
+    </div>
+    <div class="btns" style="margin-top:8px"><button class="btn sm warn" id="clrMonth">清空本月業績</button></div>
+    <p class="muted" style="margin:8px 0 0">${dl?'.xlsx 內含 SUM 與 VIP 獎金公式，開啟後修改 A5 單筆獎金即全表重算。':'此檢視不支援下載檔案，可用「複製表格」貼到 Excel 或 Google 試算表。'}</p>
+  </div>`;
+  refreshSales();
+}
+function refreshSales(){
+  if(view!=='sales')return;
+  const u=unit(),ss=salesStats(cy,cm),act=document.activeElement;
+  $('#kp-amt').textContent=money(ss.amount);$('#kp-bonus').textContent=money(ss.bonus);$('#kp-vip').textContent=ss.vip;$('#kp-total').textContent=money(ss.total);
+  $('#ft-amt').textContent=fmtIn(ss.amount)||'0';$('#ft-vip').textContent=ss.vip;$('#ft-bonus').textContent=fmtIn(ss.bonus)||'0';$('#ft-total').textContent=fmtIn(ss.total)||'0';
+  const vu=$('#vipUnit');if(vu!==act)vu.value=u;
+  document.querySelectorAll('#stbl tbody tr').forEach(tr=>{
+    const r=sget(tr.dataset.k),b=r.vipCount*u;
+    tr.querySelector('[data-c=bonus]').textContent=b?fmtIn(b):'—';
+    tr.querySelector('[data-c=total]').textContent=(r.amount||b)?fmtIn(r.amount+b):'—';
+    tr.querySelectorAll('input[data-f]').forEach(inp=>{if(inp===act)return;const f=inp.dataset.f;
+      inp.value=f==='amount'?fmtIn(r.amount):f==='vipCount'?(r.vipCount||''):r.note});
+  });
+  const r=sget(sd),b=r.vipCount*u,sh=smap()[S.schedule[sd]],dt=parseD(sd);
+  $('#q-shift').textContent=`${dt.getMonth()+1}/${dt.getDate()}（${WD[dt.getDay()]}）${sh?sh.label+' '+sh.name:'未排班'}`;
+  if($('#q-amt')!==act)$('#q-amt').value=fmtIn(r.amount);
+  if($('#q-note')!==act)$('#q-note').value=r.note;
+  $('#q-vip').textContent=r.vipCount;
+  $('#q-sum').innerHTML=`<span>VIP 獎金 <b class="g">${esc(money(b))}</b> <span class="muted">（${r.vipCount} × ${esc(u.toLocaleString('zh-TW'))}）</span></span><span>當日總計 <b>${esc(money(r.amount+b))}</b></span>`;
+}
+const vsl=$('#v-sales');
+vsl.addEventListener('click',async e=>{
+  const mn=e.target.closest('[data-mn]');if(mn){sd=null;return shiftMonth(+mn.dataset.mn)}
+  const qv=e.target.closest('[data-qv]');
+  if(qv){const n=+qv.dataset.qv;sset(sd,{vipCount:sget(sd).vipCount+n});refreshSales();if(n>0)toast(`+1 VIP，獎金 +${money(unit())}`);return}
+  const id=e.target.id;
+  if(id==='clrMonth'){
+    if(!clearArm){clearArm=true;e.target.textContent='確認清空本月業績（無法復原）';setTimeout(()=>{if(clearArm&&$('#clrMonth')){clearArm=false;$('#clrMonth').textContent='清空本月業績'}},5000);return}
+    const p=ym(cy,cm)+'-';Object.keys(S.sales).forEach(k=>{if(k.startsWith(p))delete S.sales[k]});commit();renderSales();toast(`已清空 ${cm+1} 月業績`);return}
+  if(id==='tsvCopy'){try{await navigator.clipboard.writeText(salesTable('\t'));toast('已複製，可直接貼到 Excel')}catch(err){toast('無法存取剪貼簿')}return}
+  if(id==='csvOut'){try{await dl.save({filename:salesName('csv'),data:'\uFEFF'+salesTable(',')});toast('已匯出 CSV')}catch(err){toast(err&&err.code==='declined'?'已取消':'目前無法下載')}return}
+  if(id==='xlsxOut'){e.target.disabled=true;const old=e.target.textContent;e.target.textContent='產生中…';
+    try{const blob=await buildXlsx();await dl.save({filename:salesName('xlsx'),data:blob});toast('已匯出 Excel')}
+    catch(err){toast(err&&err.code==='declined'?'已取消':'Excel 產生失敗，可改用 CSV 或複製表格')}
+    e.target.disabled=false;e.target.textContent=old;return}
+});
+vsl.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.id==='vipUnit'){S.vipBonusUnit=Math.max(0,Math.round(+t.value||0));commit();return refreshSales()}
+  if(t.id==='q-date'){if(t.value&&t.value.startsWith(ym(cy,cm))){sd=t.value;refreshSales()}return}
+  if(t.id==='q-amt'){sset(sd,{amount:parseAmt(t.value)});return refreshSales()}
+  if(t.id==='q-note'){sset(sd,{note:t.value});return refreshSales()}
+  if(t.dataset.f){const k=t.closest('tr').dataset.k,f=t.dataset.f;
+    sset(k,{[f]:f==='amount'?parseAmt(t.value):f==='vipCount'?parseVip(t.value):t.value});refreshSales()}
+});
+vsl.addEventListener('focusout',e=>{if(e.target.id==='vipUnit'||e.target.dataset.f==='vipCount')setTimeout(refreshSales)});
+vsl.addEventListener('keydown',e=>{
+  const t=e.target;if(e.key!=='Enter'||!t.dataset||!t.dataset.f)return;e.preventDefault();
+  const tr=t.closest('tr'),nx=e.shiftKey?tr.previousElementSibling:tr.nextElementSibling;
+  if(nx){const i=nx.querySelector(`input[data-f="${t.dataset.f}"]`);i.focus();i.select()}else t.blur();
+});
+// 金額欄：聚焦顯示原始數字，離開顯示千分位
+document.addEventListener('focusin',e=>{const t=e.target;if(t.classList&&t.classList.contains('money')){const n=parseAmt(t.value);t.value=n||'';setTimeout(()=>t.select())}});
+document.addEventListener('focusout',e=>{const t=e.target;if(t.classList&&t.classList.contains('money'))t.value=fmtIn(parseAmt(t.value))});
+function salesName(ext){return `${S.nickname}_${cy}-${pad(cm+1)}_業績與VIP獎金.${ext}`}
+function salesTable(sep){
+  const mp=smap(),u=unit(),dim=new Date(cy,cm+1,0).getDate(),q=v=>{v=String(v);return sep===','&&/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v.replace(/[\t\n]/g,' ')};
+  const out=[['日期','班別','當日業績','成交 VIP 數','VIP 獎金','當日總計','備註']];
+  for(let d=1;d<=dim;d++){const k=key(cy,cm,d),r=sget(k),sh=mp[S.schedule[k]];
+    out.push([`${cy}/${cm+1}/${d}`,sh?sh.name:'',r.amount,r.vipCount,r.vipCount*u,r.amount+r.vipCount*u,r.note])}
+  const ss=salesStats(cy,cm);out.push(['本月合計','',ss.amount,ss.vip,ss.bonus,ss.total,`VIP 單筆獎金 ${u}`]);
+  return out.map(r=>r.map(q).join(sep)).join('\r\n');
+}
+function loadXLSX(){
+  if(window.XLSX)return Promise.resolve(window.XLSX);
+  return new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    s.onload=()=>window.XLSX?res(window.XLSX):rej(new Error('xlsx'));s.onerror=()=>rej(new Error('xlsx'));document.head.appendChild(s)});
+}
+async function buildXlsx(){
+  const X=await loadXLSX(),mp=smap(),u=unit(),dim=new Date(cy,cm+1,0).getDate(),ss=salesStats(cy,cm);
+  const L=7+dim,TR=L+1,NF='#,##0';
+  const aoa=[[`${S.nickname} ${cy}年${cm+1}月 業績與 VIP 獎金統計表`],
+    ['使用方式：於「當日業績」與「成交 VIP 數」欄輸入數字，VIP 獎金與總計自動計算；修改 A5 即可調整 VIP 單筆獎金。'],[],
+    ['VIP 單筆獎金（可修改）','本月業績總額','本月成交 VIP 總數','本月 VIP 獎金總額','本月總計（業績＋獎金）','有業績天數'],
+    [u,0,0,0,0,0],[],
+    ['日期','當日業績','成交 VIP 數','VIP 獎金','當日總計（業績＋獎金）','備註','班別']];
+  for(let d=1;d<=dim;d++){const k=key(cy,cm,d),r=sget(k),sh=mp[S.schedule[k]];
+    aoa.push([`${cm+1}/${d}（${WD[new Date(cy,cm,d).getDay()]}）`,r.amount||null,r.vipCount||null,0,0,r.note||'',sh?`${sh.label} ${sh.name}`:''])}
+  aoa.push(['本月合計',0,0,0,0,'','']);
+  const ws=X.utils.aoa_to_sheet(aoa);
+  const F=(a,f,v,z)=>{ws[a]={t:'n',f,v};if(z)ws[a].z=z};
+  ws.A5.z=NF;
+  F('B5',`SUM(B8:B${L})`,ss.amount,NF);F('C5',`SUM(C8:C${L})`,ss.vip);F('D5',`SUM(D8:D${L})`,ss.bonus,NF);F('E5',`SUM(E8:E${L})`,ss.total,NF);F('F5',`COUNTIF(B8:B${L},">0")`,ss.days);
+  for(let i=8;i<=L;i++){const r=sget(key(cy,cm,i-7)),b=r.vipCount*u;
+    if(ws['B'+i])ws['B'+i].z=NF;F('D'+i,`N(C${i})*$A$5`,b,NF);F('E'+i,`N(B${i})+D${i}`,r.amount+b,NF)}
+  F('B'+TR,`SUM(B8:B${L})`,ss.amount,NF);F('C'+TR,`SUM(C8:C${L})`,ss.vip);F('D'+TR,`SUM(D8:D${L})`,ss.bonus,NF);F('E'+TR,`SUM(E8:E${L})`,ss.total,NF);
+  ws['!cols']=[{wch:22},{wch:14},{wch:16},{wch:16},{wch:22},{wch:24},{wch:12}];
+  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:6}},{s:{r:1,c:0},e:{r:1,c:6}}];
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,`${cy}-${pad(cm+1)}`);
+  const out=X.write(wb,{bookType:'xlsx',type:'array'});
+  return new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+
+/* ---------- stats ---------- */
+function monthNav(){return `<div class="top"><h1>${cy}年${cm+1}月 <small>(${esc(S.nickname)})</small></h1>
+  <button class="ico" data-mn="-1" aria-label="上個月"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="ico" data-mn="1" aria-label="下個月"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></button></div>`}
+function renderStats(){
+  const st=monthStats(cy,cm),mp=smap(),L=leaveInfo();
+  const rows=S.shifts.map(s=>{const n=st.counts[s.id]||0;return `<tr><td><span class="chipc" style="--c:${s.color}">${esc(s.label)}</span> ${esc(s.name)}</td><td class="r">${n} 天</td><td>${s.kind==='work'?fmtH(n*s.hours)+' h':'—'}</td></tr>`}).join('');
+  const k=ym(cy,cm),hols=Object.keys(HOL).filter(d=>d.startsWith(k));
+  const up=Object.keys(HOL).filter(d=>d>=dkey(today0())).slice(0,6);
+  const pct=L.pre?0:Math.min(100,L.used/L.days*100);
+  $('#v-stats').innerHTML=monthNav()+`
+  <div class="card"><h2>本月工時<small>依公司試算規則</small></h2>
+    <div class="kpis"><div class="kpi"><div class="n">${fmtH(st.hours)}<small>h</small></div><div class="k">實際排班</div></div>
+    <div class="kpi"><div class="n">${st.target}<small>h</small></div><div class="k">應排目標</div></div>
+    <div class="kpi"><div class="n" style="color:${st.diff>0?'var(--accent)':st.diff<0?'var(--danger)':'var(--good)'}">${(st.diff>0?'+':'')+fmtH(st.diff)}<small>h</small></div><div class="k">差額</div></div></div>
+    <table class="tbl" style="margin-top:10px">
+      <tr><td>月份基準（${cm===1?'2月':st.dim+'天月份'}）</td><td class="r">${st.base} h</td></tr>
+      <tr><td>國定假日 <span class="stepper" style="margin-left:6px"><button data-hc="-1" aria-label="減少">−</button><b class="num">${st.hol}</b><button data-hc="1" aria-label="增加">+</button></span></td><td class="r">−${st.hol*8} h</td></tr>
+      <tr><td>特休（年假）${st.leave} 天</td><td class="r">−${st.leave*8} h</td></tr>
+      <tr><td><b>應排目標</b></td><td class="r"><b>${st.target} h</b></td></tr>
+    </table>
+    ${hols.length?`<p class="muted" style="margin:8px 0 0">本月假日：${hols.map(d=>`${+d.slice(8)}日 ${esc(HOL[d][0])}`).join('、')}</p>`:''}
+  </div>
+  ${(()=>{const ss=salesStats(cy,cm);return `<div class="card"><h2>本月業績與 VIP 獎金<small>VIP 每筆 ${money(unit())}</small></h2>
+    <div class="kpis"><div class="kpi"><div class="n">${money(ss.amount)}</div><div class="k">業績總額</div></div>
+    <div class="kpi"><div class="n" style="color:var(--accent)">${money(ss.bonus)}</div><div class="k">VIP 獎金（${ss.vip} 筆）</div></div>
+    <div class="kpi"><div class="n" style="color:var(--primary)">${money(ss.total)}</div><div class="k">本月總計</div></div></div>
+    <table class="tbl" style="margin-top:10px"><tr><td>有業績天數</td><td class="r">${ss.days} 天</td></tr>
+      <tr><td>有業績日平均業績</td><td class="r">${money(ss.days?Math.round(ss.amount/ss.days):0)}</td></tr>
+      <tr><td>上班日平均總計（${st.work} 天）</td><td class="r">${money(st.work?Math.round(ss.total/st.work):0)}</td></tr></table></div>`})()}
+  <div class="card"><h2>班別統計</h2><table class="tbl">${rows}
+    <tr><td>未排班</td><td class="r">${st.unset} 天</td><td>—</td></tr></table></div>
+  <div class="card"><h2>特休（勞基法第38條・週年制）<small>到職 ${esc(S.hireDate)}</small></h2>
+    ${L.pre?`<p class="muted">年資 ${L.seniority}，${fmtD(L.next)} 滿 6 個月後取得 3 天。</p>`:`
+    <div class="kpis"><div class="kpi"><div class="n">${L.days}<small>天</small></div><div class="k">本期取得</div></div>
+      <div class="kpi"><div class="n">${L.used}<small>天</small></div><div class="k">已排特休</div></div>
+      <div class="kpi"><div class="n" style="color:var(--good)">${L.left}<small>天</small></div><div class="k">剩餘</div></div></div>
+    <div class="prog"><i style="width:${pct}%"></i></div>
+    <table class="tbl"><tr><td>年資</td><td class="r">${L.seniority}</td></tr>
+      <tr><td>本期</td><td class="r">${fmtD(L.start)} – ${fmtD(L.end)}</td></tr>
+      <tr><td>下次取得</td><td class="r">${fmtD(L.next)} → ${L.nextDays} 天</td></tr></table>
+    <p class="muted" style="margin:8px 0 0">在日曆排「特 特休」即計入已使用，並自動從該月目標扣 8h。未休完的特休於年度終結或離職時應發給工資。</p>`}
+  </div>
+  <div class="card"><h2>近期國定假日</h2><ul class="hlist">${up.map(d=>{const p=parseD(d);return `<li><span>${p.getMonth()+1}/${p.getDate()}（${WD[p.getDay()]}）${esc(HOL[d][0])}</span><span class="b">${HOL[d][2]==='h'?(HOL[d][3]?'春節最低5天':'國定假日'):'政府補假'}</span></li>`}).join('')}</ul>
+    <p class="muted" style="margin:8px 0 0">國定假日上班依勞基法第39條工資加倍；逢例假或休息日應擇日補假。</p></div>`;
+}
+$('#v-stats').addEventListener('click',e=>{
+  const mn=e.target.closest('[data-mn]');if(mn)return shiftMonth(+mn.dataset.mn);
+  const hc=e.target.closest('[data-hc]');if(hc){const k=ym(cy,cm);S.holidayCounts=S.holidayCounts||{};S.holidayCounts[k]=Math.max(0,holCount(cy,cm)+(+hc.dataset.hc));commit();renderStats()}
+});
+
+/* ---------- export (canvas, no library) ---------- */
+let expMode='client',showTime=true,lastBlob=null,lastUrl=null;
+function hexRgb(h){h=h.replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');const n=parseInt(h,16);return [n>>16&255,n>>8&255,n&255]}
+function mix(h,w,p){const a=hexRgb(h),b=hexRgb(w);return `rgb(${a.map((v,i)=>Math.round(v*p+b[i]*(1-p))).join(',')})`}
+function rr(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function fit(ctx,txt,maxW,size,weight,fam,min=16){let s=size;ctx.font=`${weight} ${s}px ${fam}`;while(ctx.measureText(txt).width>maxW&&s>min){s--;ctx.font=`${weight} ${s}px ${fam}`}}
+async function drawExport(){
+  const F='"Noto Sans TC","PingFang TC",sans-serif',N='Inter,"Noto Sans TC",sans-serif';
+  try{await Promise.race([Promise.all([document.fonts.load(`900 60px "Noto Sans TC"`,'李班表月'),document.fonts.load(`700 28px "Noto Sans TC"`,'日晚中班休假特全短'),document.fonts.load(`600 24px Inter`,'0123456789:-')]),new Promise(r=>setTimeout(r,2500))])}catch(e){}
+  const full=expMode==='full',mp=smap(),ws=S.weekStart||0,y=cy,m=cm;
+  const st=monthStats(y,m),dim=st.dim,first=(new Date(y,m,1).getDay()-ws+7)%7,rows=Math.ceil((first+dim)/7);
+  const W=1080,P=36,gx=66,gw=W-132,cw=gw/7,headH=78,rowH=showTime?180:136,gridTop=290;
+  // legend measurement
+  const used=S.shifts.filter(s=>st.counts[s.id]);
+  const mc=document.createElement('canvas').getContext('2d');mc.font=`500 24px ${F}`;
+  const items=used.map(s=>{const t=(full?s.label+' ':'')+s.name+(showTime&&s.kind==='work'?`  ${s.start}-${s.end}`:'');return {s,t,w:44+mc.measureText(t).width+28}});
+  let lx=0,lines=items.length?1:0;items.forEach(it=>{if(lx+it.w>gw){lines++;lx=0}lx+=it.w});
+  const gridH=headH+rows*rowH,sumH=full?168:0,legH=lines*52;
+  const H=gridTop+gridH+44+sumH+legH+(S.exportNote?60:10)+P+20;
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');
+  c.fillStyle='#ECEEF4';c.fillRect(0,0,W,H);
+  c.save();c.shadowColor='rgba(20,24,40,.08)';c.shadowBlur=36;c.shadowOffsetY=8;rr(c,P,P,W-2*P,H-2*P,44);c.fillStyle='#fff';c.fill();c.restore();
+  c.textAlign='center';c.textBaseline='alphabetic';
+  const title=`${S.nickname} ${y}年${m+1}月班表`;fit(c,title,W-160,62,900,F,36);c.fillStyle='#12131A';c.fillText(title,W/2,136);
+  rr(c,W/2-56,164,112,8,4);c.fillStyle='#8B7CF6';c.fill();
+  c.font=`500 30px ${F}`;c.fillStyle='#6B6F7E';
+  c.fillText(`${m+1}月1日 (${WD[new Date(y,m,1).getDay()]}) ～ ${m+1}月${dim}日 (${WD[new Date(y,m,dim).getDay()]})`,W/2,226);
+  // grid frame
+  c.save();rr(c,gx,gridTop,gw,gridH,22);c.clip();
+  c.fillStyle='#F7F8FB';c.fillRect(gx,gridTop,gw,headH);
+  for(let i=0;i<7;i++){const d=(ws+i)%7;c.font=`700 32px ${F}`;c.fillStyle=d===0?'#D92D2D':d===6?'#2F62D9':'#12131A';c.fillText(WD[d],gx+cw*i+cw/2,gridTop+51)}
+  c.strokeStyle='#E3E5EC';c.lineWidth=2;
+  for(let r=0;r<=rows;r++){const yy=gridTop+headH+r*rowH;c.beginPath();c.moveTo(gx,yy);c.lineTo(gx+gw,yy);c.stroke()}
+  for(let i=1;i<7;i++){const xx=gx+cw*i;c.beginPath();c.moveTo(xx,gridTop+headH);c.lineTo(xx,gridTop+gridH);c.stroke()}
+  for(let d=1;d<=dim;d++){
+    const idx=first+d-1,r=Math.floor(idx/7),col=idx%7,x=gx+col*cw,yy=gridTop+headH+r*rowH,k=key(y,m,d),dow=new Date(y,m,d).getDay(),hol=HOL[k],sh=mp[S.schedule[k]];
+    if(hol&&hol[2]==='h'){c.fillStyle='#FFF4F4';c.fillRect(x+1,yy+1,cw-2,rowH-2)}
+    c.textAlign='left';c.font=`700 32px ${N}`;c.fillStyle=(dow===0||(hol&&hol[2]==='h'))?'#D92D2D':dow===6?'#2F62D9':'#12131A';c.fillText(d,x+16,yy+44);
+    if(hol){c.textAlign='right';c.font=`500 19px ${F}`;c.fillStyle='#D92D2D';c.fillText(hol[1],x+cw-12,yy+40)}
+    c.textAlign='center';
+    if(sh){
+      const bx=x+11,by=yy+64,bw=cw-22,bh=54;rr(c,bx,by,bw,bh,14);c.fillStyle=mix(sh.color,'#ffffff',sh.kind==='off'?.3:.24);c.fill();
+      const t=full&&sh.kind==='work'?`${sh.label} ${sh.name}`:sh.name;fit(c,t,bw-12,27,700,F,17);c.fillStyle=mix(sh.color,'#000000',.62);c.fillText(t,x+cw/2,by+37);
+      if(showTime&&sh.kind==='work'){fit(c,`${sh.start}-${sh.end}`,cw-14,23,600,N,15);c.fillStyle='#3B3E4A';c.fillText(`${sh.start}-${sh.end}`,x+cw/2,yy+154)}
+    }
+  }
+  c.restore();rr(c,gx,gridTop,gw,gridH,22);c.strokeStyle='#DADDE6';c.lineWidth=2;c.stroke();
+  let y0=gridTop+gridH+44;
+  if(full){
+    rr(c,gx,y0,gw,140,22);c.fillStyle='#F3F0FF';c.fill();
+    c.textAlign='left';c.font=`500 26px ${F}`;c.fillStyle='#6B6F7E';c.fillText('本月工時合計',gx+32,y0+50);
+    c.font=`800 58px ${N}`;c.fillStyle='#5B47D6';const hs=fmtH(st.hours);c.fillText(hs,gx+32,y0+114);
+    const hw=c.measureText(hs).width;c.font=`500 26px ${F}`;c.fillStyle='#6B6F7E';c.fillText('小時',gx+40+hw,y0+112);
+    c.textAlign='right';c.font=`500 26px ${F}`;c.fillStyle='#3B3E4A';
+    c.fillText(`目標 ${st.target}h（差額 ${(st.diff>0?'+':'')+fmtH(st.diff)}h）`,gx+gw-32,y0+50);
+    c.fillText(`上班 ${st.work} 天 · 休假 ${st.off} 天`,gx+gw-32,y0+88);
+    c.fillStyle='#6B6F7E';c.font=`400 22px ${F}`;c.fillText(`國定假日 ${st.hol} 天 · 特休 ${st.leave} 天`,gx+gw-32,y0+122);
+    y0+=sumH;
+  }
+  c.textAlign='left';lx=0;let ly=y0;
+  items.forEach(it=>{if(lx+it.w>gw){lx=0;ly+=52}const x=gx+lx;rr(c,x,ly,30,30,8);c.fillStyle=mix(it.s.color,'#ffffff',.3);c.fill();
+    c.font=`500 24px ${F}`;c.fillStyle='#3B3E4A';c.fillText(it.t,x+42,ly+25);lx+=it.w});
+  if(S.exportNote){c.textAlign='center';c.font=`400 22px ${F}`;c.fillStyle='#9A9DAA';c.fillText(S.exportNote,W/2,ly+(items.length?52:0)+40)}
+  return new Promise(res=>cv.toBlob(b=>res(b),'image/png'));
+}
+async function refreshPreview(){
+  const img=$('#prevImg');if(!img)return;img.style.opacity=.5;
+  try{lastBlob=await drawExport();if(lastUrl)URL.revokeObjectURL(lastUrl);lastUrl=URL.createObjectURL(lastBlob);img.src=lastUrl}catch(e){toast('圖片產生失敗，請再試一次')}
+  img.style.opacity=1;
+}
+function textSchedule(){
+  const mp=smap(),dim=new Date(cy,cm+1,0).getDate();let out=`${S.nickname} ${cy}年${cm+1}月班表\n`;
+  for(let d=1;d<=dim;d++){const k=key(cy,cm,d),sh=mp[S.schedule[k]];if(!sh)continue;const dow=WD[new Date(cy,cm,d).getDay()];
+    out+=`${cm+1}/${d}(${dow}) ${sh.kind==='work'?`${sh.name} ${sh.start}-${sh.end}`:sh.name}${HOL[k]?' ・'+HOL[k][0]:''}\n`}
+  if(S.exportNote)out+=`\n${S.exportNote}`;return out;
+}
+function renderExport(){
+  $('#v-export').innerHTML=monthNav()+`
+  <div class="card"><h2>匯出班表圖片<small>1080px 寬，適合 LINE 傳送</small></h2>
+    <div class="btns" style="justify-content:space-between;align-items:center">
+      <div class="seg" role="tablist"><button data-em="client" class="${expMode==='client'?'on':''}">客戶版</button><button data-em="full" class="${expMode==='full'?'on':''}">完整版</button></div>
+      <label class="f" style="border:0;padding:0;gap:8px"><span class="muted">顯示時段</span><span class="tg"><input type="checkbox" id="optTime" ${showTime?'checked':''}><span></span></span></label>
+    </div>
+    <p class="muted" style="margin:10px 0">${expMode==='client'?'客戶版只顯示上班／休假與時段，不含工時計算。':'完整版加上班別代號、本月工時合計與目標差額。'}</p>
+    <img id="prevImg" class="preview" alt="${cy}年${cm+1}月班表預覽">
+    <div class="btns" style="margin-top:12px">
+      ${dl?`<button class="btn pri" id="savePng" style="flex:1">儲存 PNG 圖片</button>`:''}
+      <button class="btn" id="copyTxt" style="flex:1">複製文字班表</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">${dl?'手機上可存入相簿後直接用 LINE 傳給客戶；也可長按預覽圖儲存。':'此檢視不支援下載，可長按預覽圖儲存，或複製文字班表。'}</p>
+  </div>`;
+  refreshPreview();
+}
+$('#v-export').addEventListener('click',async e=>{
+  const mn=e.target.closest('[data-mn]');if(mn)return shiftMonth(+mn.dataset.mn);
+  const em=e.target.closest('[data-em]');if(em){expMode=em.dataset.em;return renderExport()}
+  if(e.target.id==='savePng'){
+    if(!lastBlob)await refreshPreview();
+    try{await dl.save({filename:`${S.nickname}_${cy}-${pad(cm+1)}_班表${expMode==='full'?'_完整版':''}.png`,data:lastBlob});toast('已儲存圖片')}
+    catch(err){toast(err&&err.code==='declined'?'已取消儲存':'目前無法儲存，請長按預覽圖')}
+  }
+  if(e.target.id==='copyTxt'){try{await navigator.clipboard.writeText(textSchedule());toast('已複製，可貼到 LINE')}catch(err){toast('無法存取剪貼簿')}}
+});
+$('#v-export').addEventListener('change',e=>{if(e.target.id==='optTime'){showTime=e.target.checked;refreshPreview()}});
+
+/* ---------- settings ---------- */
+let delArm=null,resetArm=false;
+function renderSettings(){
+  $('#v-settings').innerHTML=`<div class="top"><h1>設定</h1><span class="muted" id="syncTxt">${ref?'已同步到你的帳號':'僅存在此瀏覽器'}</span></div>
+  <div class="card"><h2>基本資料</h2>
+    <label class="f"><span>暱稱</span><input type="text" id="s-nick" value="${esc(S.nickname)}" maxlength="12" style="width:150px"></label>
+    <label class="f"><span>入職日（特休起算）</span><input type="date" id="s-hire" value="${esc(S.hireDate)}"></label>
+    <label class="f"><span>匯出圖片註記</span><input type="text" id="s-note" value="${esc(S.exportNote)}" maxlength="40" style="width:190px"></label>
+  </div>
+  <div class="card"><h2>介面</h2>
+    <label class="f"><span>外觀模式</span><select id="s-theme"><option value="dark">深色</option><option value="light">淺色</option><option value="auto">跟隨系統</option></select></label>
+    <label class="f"><span>每週第一天</span><select id="s-ws"><option value="0">星期日</option><option value="1">星期一</option></select></label>
+    <label class="f"><span>日曆字級 <b class="num" id="fsv">${Math.round((S.fontScale||1)*100)}%</b></span><input type="range" id="s-fs" min="0.85" max="1.3" step="0.05" value="${S.fontScale||1}" style="width:150px"></label>
+  </div>
+  <div class="card"><h2>業績與獎金</h2>
+    <label class="f"><span>VIP 單筆獎金（元）</span><input type="number" id="s-vip" value="${unit()}" min="0" step="50" inputmode="numeric" style="width:120px;text-align:right"></label>
+    <p class="muted" style="margin:4px 0 0">修改後全月 VIP 獎金與總計即時重算。</p>
+  </div>
+  <div class="card"><h2>班別設定<small>時數含休息，對應公司試算表</small></h2>
+    <div id="shList">${S.shifts.map(s=>`<div class="shrow" data-id="${esc(s.id)}">
+      <input type="color" data-f="color" value="${esc(s.color)}" aria-label="顏色">
+      <input type="text" data-f="label" value="${esc(s.label)}" maxlength="2" aria-label="代號" style="text-align:center;font-weight:800">
+      <input type="text" data-f="name" value="${esc(s.name)}" maxlength="6" aria-label="名稱">
+      <input type="number" data-f="hours" value="${s.hours}" step="0.5" min="0" max="24" aria-label="時數" ${s.kind!=='work'?'disabled':''}>
+      <div class="sub">
+        <input type="time" data-f="start" value="${esc(s.start)}" aria-label="上班" ${s.kind!=='work'?'disabled':''}>
+        <input type="time" data-f="end" value="${esc(s.end)}" aria-label="下班" ${s.kind!=='work'?'disabled':''}>
+        <select data-f="kind" aria-label="類型"><option value="work" ${s.kind==='work'?'selected':''}>上班</option><option value="off" ${s.kind==='off'?'selected':''}>休假</option><option value="leave" ${s.kind==='leave'?'selected':''}>特休</option></select>
+        <button class="btn sm warn" data-del="${esc(s.id)}">${delArm===s.id?'確認刪除':'刪除'}</button>
+      </div></div>`).join('')}</div>
+    <button class="btn sm" id="addShift" style="margin-top:8px">＋ 新增班別</button>
+  </div>
+  <div class="card"><h2>資料備份</h2>
+    <p class="muted" style="margin:0 0 10px">${ref?'資料已自動同步到你的 Claude 帳號（僅你可見），換手機開同一連結即可接續。':'登入後可跨裝置同步；目前資料只存在此瀏覽器。'}</p>
+    <div class="btns">${dl?'<button class="btn sm" id="bkOut">匯出 JSON 備份</button>':''}<button class="btn sm" id="bkIn">匯入 JSON</button>
+      <button class="btn sm warn" id="reset">${resetArm?'確認重設（清除全部）':'重設為預設資料'}</button></div>
+  </div>
+  <p class="muted" style="text-align:center">李李班表與業績助手 v2.0 · 工時規則：31天175h／30天167h／2月159h，國定假日與特休每日 −8h</p>`;
+  $('#s-theme').value=S.theme;$('#s-ws').value=String(S.weekStart||0);
+}
+const vs=$('#v-settings');
+vs.addEventListener('change',e=>{
+  const t=e.target,id=t.id;
+  if(id==='s-nick'){S.nickname=t.value.trim()||'李李'}
+  else if(id==='s-hire'){if(t.value)S.hireDate=t.value}
+  else if(id==='s-note'){S.exportNote=t.value.trim()}
+  else if(id==='s-theme'){S.theme=t.value;applyTheme()}
+  else if(id==='s-ws'){S.weekStart=+t.value}
+  else if(id==='s-vip'){S.vipBonusUnit=Math.max(0,Math.round(+t.value||0));t.value=S.vipBonusUnit}
+  else if(id==='importFile')return;
+  else if(t.dataset.f){const row=t.closest('.shrow'),sh=S.shifts.find(s=>s.id===row.dataset.id);if(!sh)return;
+    const f=t.dataset.f;sh[f]=f==='hours'?Math.max(0,+t.value||0):t.value;if(f==='kind'){if(t.value!=='work')sh.hours=0;renderSettings()}}
+  commit();
+});
+vs.addEventListener('input',e=>{if(e.target.id==='s-fs'){S.fontScale=+e.target.value;$('#fsv').textContent=Math.round(S.fontScale*100)+'%';applyTheme();clearTimeout(vs._t);vs._t=setTimeout(commit,600)}});
+vs.addEventListener('click',async e=>{
+  const t=e.target;
+  if(t.id==='addShift'){const id='S'+Date.now().toString(36);S.shifts.splice(S.shifts.length-2,0,{id,label:'新',name:'新班別',hours:8,start:'09:00',end:'17:00',rest:'',color:'#8A8FA3',kind:'work'});commit();renderSettings();return}
+  if(t.dataset.del){const id=t.dataset.del;
+    if(delArm!==id){delArm=id;const n=Object.values(S.schedule).filter(v=>v===id).length;renderSettings();if(n)toast(`已有 ${n} 天使用此班別，刪除後這些日期會變成未排班`);return}
+    S.shifts=S.shifts.filter(s=>s.id!==id);Object.keys(S.schedule).forEach(k=>{if(S.schedule[k]===id)delete S.schedule[k]});delArm=null;commit();renderSettings();return}
+  if(t.id==='bkOut'){try{await dl.save({filename:`leelee-shift-backup-${dkey(today0())}.json`,data:JSON.stringify(S,null,2)});toast('已匯出備份')}catch(err){toast(err&&err.code==='declined'?'已取消':'目前無法下載')}}
+  if(t.id==='bkIn'){$('#importFile').click()}
+  if(t.id==='reset'){if(!resetArm){resetArm=true;renderSettings();return}const keep=S.updatedAt;S=defaults();S.updatedAt=keep;resetArm=false;commit();applyTheme();renderSettings();toast('已重設')}
+});
+$('#importFile').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{const o=JSON.parse(await f.text());if(!o||!Array.isArray(o.shifts)||typeof o.schedule!=='object')throw 0;S=migrate({...defaults(),...o});commit();applyTheme();renderSettings();toast('已匯入備份')}
+  catch(err){toast('檔案格式不正確，請選擇本 App 匯出的 JSON')}
+  e.target.value='';
+});
+
+/* ---------- boot ---------- */
+new MutationObserver(()=>{if(S.theme==='auto')applyTheme()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(S.theme==='auto')applyTheme()});
+applyTheme();setSync('off');setView('cal');
+(function waitClaude(n){if(window.claude&&typeof window.claude.use==='function')return bootCloud();if(n>0)setTimeout(()=>waitClaude(n-1),250)})(20);
+</script>
+</body>
+</html>
