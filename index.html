@@ -324,6 +324,21 @@ const HOL={
 const HOL_COUNT_DEFAULT={'2026-10':2,'2026-11':0,'2026-12':1,'2027-01':1,'2027-02':8,'2027-03':0,'2027-04':3,'2027-05':1,'2027-06':1};
 
 /* ---------- defaults ---------- */
+const LEELEE_ROSTER={
+  '2026-12':'B A OFF OFF M B A B OFF OFF a OFF B O OFF B B B OFF OFF M B B O OFF B O OFF B B a',
+  '2027-01':'OFF B B OFF OFF B A A O OFF B a A OFF O O B a OFF B a A B OFF OFF B B A OFF OFF B'
+};
+function fillRoster(state){
+  if(state.nickname!=='李李'||!Array.isArray(state.shifts))return;
+  const ids=new Set(state.shifts.map(sh=>sh.id));
+  for(const [month,seq] of Object.entries(LEELEE_ROSTER)){
+    seq.split(' ').forEach((id,i)=>{
+      const k=month+'-'+pad(i+1);
+      // 已經排過班或手動清空的日期均保留，預設班表不觸發 commit 或上傳。
+      if(ids.has(id)&&!(k in state.schedule)&&!(k in state.dayAt))state.schedule[k]=id;
+    });
+  }
+}
 function defaults(){
   const seq='A B B OFF M A B OFF OFF B B a A M OFF OFF B B O B A B OFF B A OFF M O M OFF'.split(' ');
   const schedule={}; seq.forEach((id,i)=>schedule[key(2026,10,i+1)]=id);
@@ -699,7 +714,7 @@ const GSK='leelee-gsheet';
 let G=(()=>{try{return JSON.parse(localStorage.getItem(GSK))||{}}catch(e){return {}}})();
 G.pend=G.pend||{days:{},cfg:false};
 function gsSave(){try{localStorage.setItem(GSK,JSON.stringify(G))}catch(e){}}
-function gsMode(){return G.apiUrl&&G.token?'rw':G.sheetId?'ro':''}
+function gsMode(){return String(G.apiUrl||'').trim()&&String(G.token||'').trim()?'rw':G.sheetId?'ro':''}
 function gsMark(k){if(gsMode()!=='rw')return;if(k)G.pend.days[k]=1;else G.pend.cfg=true;gsSave()}
 let gsTimer=null,gsBusy=false,gsAgain=false;
 function gsSchedule(){if(gsMode()!=='rw')return;clearTimeout(gsTimer);gsTimer=setTimeout(()=>gsSync(),2500)}
@@ -717,7 +732,7 @@ function gsMerge(rows,cfg){
   let n=0;S.dayAt=S.dayAt||{};
   (rows||[]).forEach(r=>{const k=normDate(r.date);if(!k||G.pend.days[k])return;
     const at=+r.at||0,lat=S.dayAt[k]||0,hasLocal=(k in S.schedule)||(k in S.sales);
-    if(at>lat||(!hasLocal&&(r.shift||+r.amount||+r.vipCount||r.note))){setDay(k,r);S.dayAt[k]=Math.max(at,lat);n++}});
+    if(at>lat||(!hasLocal&&!(k in S.dayAt)&&(r.shift||+r.amount||+r.vipCount||r.note))){setDay(k,r);S.dayAt[k]=Math.max(at,lat);n++}});
   if(cfg&&cfg.data&&!G.pend.cfg&&(+cfg.at||0)>(S.cfgAt||0)){
     const d=cfg.data;CFG_KEYS.forEach(k=>{if(d[k]!==undefined&&d[k]!==null)S[k]=d[k]});
     if(!Array.isArray(S.shifts)||!S.shifts.length)S.shifts=defaults().shifts;
@@ -744,24 +759,75 @@ async function gsPullPublic(){
   let cfg=null;try{const cr=await gvizRows('設定','A1:B3');const u=cr.find(r=>/VIP/.test(r[0]||''));if(u)cfg={data:{vipBonusUnit:num(u[1])},at:0}}catch(e){}
   return gsMerge(data,cfg);
 }
-async function gsPushPull(){
-  const days=Object.keys(G.pend.days),cfgP=G.pend.cfg,mp=smap();
-  const body={token:G.token,days:days.map(k=>{const r=sget(k),sh=mp[S.schedule[k]];return {date:k,shift:S.schedule[k]||'',shiftName:sh?sh.name:'',amount:r.amount,vipCount:r.vipCount,note:r.note,at:(S.dayAt&&S.dayAt[k])||0}}),
-    cfg:cfgP?{data:cfgOf(),at:S.cfgAt||0}:null};
-  const res=await fetch(G.apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),redirect:'follow'});
-  if(!res.ok)throw new Error('http_'+res.status);
-  const j=await res.json();if(!j.ok)throw new Error(j.error||'error');
-  days.forEach(k=>{if(G.pend.days[k]&&(S.dayAt[k]||0)<=(body.days.find(d=>d.date===k).at))delete G.pend.days[k]});
-  if(cfgP&&(S.cfgAt||0)<=body.cfg.at)G.pend.cfg=false;
-  gsSave();return gsMerge(j.rows,j.cfg);
+const GS_EXEC=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+async function gsRequest(api,token,changes){
+  if(!token)throw new Error('empty_token');
+  if(!GS_EXEC.test(api))throw new Error('請輸入完整的 Apps Script /exec 網址');
+  const res=await fetch(api,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body:JSON.stringify({token,...changes}),redirect:'follow'});
+  const text=await res.text();let j;
+  const safe=s=>String(s).split(token).join('[已隱藏]').replace(/[\r\n\t]+/g,' ').slice(0,200);
+  try{j=JSON.parse(text)}catch(e){throw new Error('HTTP '+res.status+'，伺服器回傳非 JSON：'+safe(text))}
+  if(!res.ok||!j||j.ok!==true)throw new Error(safe(j&&j.error||'HTTP '+res.status+'，同步失敗'));
+  if(!Array.isArray(j.rows)||!j.cfg||!j.cfg.data||typeof j.cfg.data!=='object'||Array.isArray(j.cfg.data)||
+    !Number.isFinite(j.cfg.at)||j.rows.some(r=>!r||!normDate(r.date)||!Number.isFinite(r.at)||
+    typeof r.shift!=='string'||typeof r.note!=='string'||!Number.isFinite(r.amount)||!Number.isFinite(r.vipCount))){
+    throw new Error('伺服器回應缺少同步資料');
+  }
+  return j;
 }
-const GS_ERR={unauthorized:'同步密碼不正確',not_public:'試算表未公開：請設為「知道連結的任何人可檢視」',no_template:'找不到「每日紀錄」工作表，請使用範本',busy:'試算表忙碌中，稍後自動重試',bad_json:'資料格式錯誤'};
+function gsMessage(e){
+  const m=String(e&&e.message||e);
+  if(Object.hasOwn(GS_ERR,m))return GS_ERR[m];
+  return /Failed to fetch|NetworkError|Load failed/i.test(m)?'無法連線到 Google，請檢查網址與網路':m;
+}
+async function gsProbe(button){
+  const result=$('#gsProbeResult');
+  button.disabled=true;result.textContent='正在讀取試算表…';
+  try{
+    const {rows}=await gsRequest($('#gs-api').value.trim(),$('#gs-token').value.trim());
+    const different=rows.filter(r=>{
+      const k=normDate(r.date),sale=sget(k);
+      return (k in S.schedule||k in S.sales||k in S.dayAt)&&
+        ((S.schedule[k]||'')!==r.shift||sale.amount!==r.amount||sale.vipCount!==r.vipCount||sale.note!==r.note);
+    });
+    result.textContent='已讀取 '+rows.length+' 筆，與本機同日內容不同 '+different.length+' 筆。未套用或上傳資料。';
+  }catch(e){result.textContent=gsMessage(e)}
+  finally{button.disabled=false}
+}
+async function gsPushPull(){
+  const token=String(G.token||'').trim(),api=String(G.apiUrl||'').trim();
+  const days=Object.keys(G.pend.days),cfgP=G.pend.cfg,mp=smap();
+  const body={days:days.map(k=>{const r=sget(k),sh=mp[S.schedule[k]];return {date:k,shift:S.schedule[k]||'',shiftName:sh?sh.name:'',amount:r.amount,vipCount:r.vipCount,note:r.note,at:(S.dayAt&&S.dayAt[k])||0}}),
+    cfg:cfgP?{data:cfgOf(),at:S.cfgAt||0}:null};
+  const j=await gsRequest(api,token,body);
+  if(api!==String(G.apiUrl||'').trim()||token!==String(G.token||'').trim())throw new Error('連線設定已變更，已忽略舊回應');
+  const remote=new Map(j.rows.map(r=>[normDate(r.date),r]));let conflicts=0;
+  body.days.forEach(sent=>{
+    if(!G.pend.days[sent.date]||(S.dayAt[sent.date]||0)>sent.at)return;
+    const r=remote.get(sent.date);
+    const same=r&&Number(r.at)===Number(sent.at)&&String(r.shift||'')===sent.shift&&
+      (+r.amount||0)===(+sent.amount||0)&&(+r.vipCount||0)===(+sent.vipCount||0)&&String(r.note||'')===sent.note;
+    if(same)delete G.pend.days[sent.date];else conflicts++;
+  });
+  if(cfgP&&(S.cfgAt||0)<=body.cfg.at){
+    const same=Number(j.cfg.at)===Number(body.cfg.at)&&CFG_KEYS.every(k=>JSON.stringify(j.cfg.data[k])===JSON.stringify(body.cfg.data[k]));
+    if(same)G.pend.cfg=false;else conflicts++;
+  }
+  gsSave();const n=gsMerge(j.rows,j.cfg);
+  if(conflicts)throw new Error(`有 ${conflicts} 筆資料未獲試算表確認，已保留在本機與待上傳清單；請先備份並檢查時間戳或資料衝突`);
+  return n;
+}
+const GS_ERR={unauthorized:'同步密碼不正確（unauthorized）',empty_token:'請輸入同步密碼',empty_url:'請輸入 Apps Script 網址',not_public:'試算表未公開：請設為「知道連結的任何人可檢視」',no_template:'找不到「每日紀錄」工作表，請使用範本',busy:'試算表忙碌中，稍後自動重試',bad_json:'資料格式錯誤'};
 async function gsSync(manual){
+  if(String(G.apiUrl||'').trim()&&!String(G.token||'').trim()){
+    G.err=GS_ERR.empty_token;gsSave();gsStatus();if(manual)toast(G.err);return;
+  }
   const mode=gsMode();if(!mode)return;
   if(navigator.onLine===false){G.err='離線中，連線後自動同步';gsSave();gsStatus();return}
   if(gsBusy){gsAgain=true;return}gsBusy=true;setSync('busy','同步中');gsStatus();
   try{const n=mode==='rw'?await gsPushPull():await gsPullPublic();G.lastSync=Date.now();G.err='';setSync('on',mode==='rw'?'已同步到 Google 試算表':'已從 Google 試算表讀取');if(manual)toast(n?`已同步，更新 ${n} 筆`:'已同步，資料是最新的')}
-  catch(e){const m=String(e&&e.message||e);G.err=GS_ERR[m]||(/Failed to fetch|NetworkError|Load failed/.test(m)?'無法連線到 Google（網址錯誤或網路問題）':m);setSync('off','同步失敗');if(manual)toast(G.err)}
+  catch(e){G.err=gsMessage(e);setSync('off','同步失敗');if(manual)toast(G.err)}
   gsBusy=false;gsSave();gsStatus();
   if(gsAgain){gsAgain=false;gsSchedule()}
 }
@@ -774,18 +840,26 @@ function gsCard(){if(window.claude)return '';// claude.ai artifact 內無法連�
     <label class="f fcol"><span>試算表連結（公開檢視）</span><input type="url" id="gs-sheet" inputmode="url" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(sheetUrl)}"></label>
     <label class="f fcol"><span>Apps Script 網址（寫入用，選填）</span><input type="url" id="gs-api" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(G.apiUrl||'')}"></label>
     <label class="f fcol"><span>同步密碼（選填）</span><input type="password" id="gs-token" autocomplete="off" placeholder="執行 setup 後取得" value="${esc(G.token||'')}"></label>
+    <button class="btn sm" id="gsProbe">只測試讀取</button>
+    <p class="muted" role="status" id="gsProbeResult">只檢查連線與差異，不儲存設定或上傳班表。</p>
     <p class="muted" id="gsStat" style="margin:8px 0 10px"></p>
     <div class="btns"><button class="btn sm pri" id="gsSave">儲存並同步</button>${gsMode()?'<button class="btn sm" id="gsNow">立即同步</button>':''}${sheetUrl?`<a class="btn sm" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(sheetUrl)}" target="_blank" rel="noopener">開啟試算表</a>`:''}${gsMode()?'<button class="btn sm warn" id="gsOff">中斷連線</button>':''}</div>
     <p class="muted" style="margin:10px 0 0">只填試算表連結＝唯讀；加上 Apps Script 網址與同步密碼＝雙向同步。範本與安裝步驟見 GitHub 倉庫的 <b>templates/</b> 與 <b>apps-script/</b>。連線設定只存在此裝置。</p></div>`}
 function gsConnect(){
   const sid=sheetIdOf($('#gs-sheet').value),api=$('#gs-api').value.trim(),tok=$('#gs-token').value.trim();
   if($('#gs-sheet').value.trim()&&!sid)return toast('試算表連結格式不正確');
-  if(api&&!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec/.test(api))return toast('Apps Script 網址應為 https://script.google.com/macros/s/…/exec');
+  if(api&&!GS_EXEC.test(api))return toast('Apps Script 網址應為 https://script.google.com/macros/s/…/exec');
   if(api&&!tok)return toast('請輸入同步密碼');
   const wasRw=gsMode()==='rw';
   G.sheetId=sid;G.apiUrl=api;G.token=tok;G.err='';
-  // 第一次開啟雙向同步：把此裝置所有資料排入上傳（時間戳較舊的不會覆蓋試算表上較新的資料）
-  if(gsMode()==='rw'&&!wasRw){Object.keys({...S.schedule,...S.sales,...(S.dayAt||{})}).forEach(k=>G.pend.days[k]=1);G.pend.cfg=true}
+  // 初次連線只排入本機變更，避免把未編輯的預設班表及設定當成新資料送出。
+  if(gsMode()==='rw'&&!wasRw){
+    const seed=migrate(defaults());fillRoster(seed);
+    for(const k of Object.keys({...S.schedule,...S.sales,...S.dayAt})){
+      if(S.dayAt[k]>0||S.sales[k]||S.schedule[k]!==seed.schedule[k])G.pend.days[k]=1;
+    }
+    if(S.cfgAt>0||CFG_KEYS.some(k=>JSON.stringify(S[k])!==JSON.stringify(seed[k])))G.pend.cfg=true;
+  }
   gsSave();renderSettings();gsSync(true);
 }
 
@@ -1007,6 +1081,7 @@ vs.addEventListener('click',async e=>{
   if(t.dataset.del){const id=t.dataset.del;
     if(delArm!==id){delArm=id;const n=Object.values(S.schedule).filter(v=>v===id).length;renderSettings();if(n)toast(`已有 ${n} 天使用此班別，刪除後這些日期會變成未排班`);return}
     S.shifts=S.shifts.filter(s=>s.id!==id);Object.keys(S.schedule).forEach(k=>{if(S.schedule[k]===id){delete S.schedule[k];touchDay(k)}});touchedCfg=true;delArm=null;commit();renderSettings();return}
+  if(t.id==='gsProbe')return gsProbe(t);
   if(t.id==='gsSave')return gsConnect();
   if(t.id==='gsNow')return gsSync(true);
   if(t.id==='gsOff'){G={pend:{days:{},cfg:false}};gsSave();setSync('off');renderSettings();toast('已中斷連線，資料仍保留在此裝置');return}
@@ -1022,6 +1097,7 @@ $('#importFile').addEventListener('change',async e=>{
 });
 
 /* ---------- boot ---------- */
+if(!G.apiUrl&&!G.sheetId&&!window.claude)fillRoster(S);
 new MutationObserver(()=>{if(S.theme==='auto')applyTheme()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(S.theme==='auto')applyTheme()});
 applyTheme();setSync('off');setView(location.hash==='#sales'?'sales':'cal');
