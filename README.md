@@ -34,7 +34,7 @@ icons/                  icon-192 / icon-512 / icon-maskable-512 / apple-touch-ic
 
 ## 使用與部署
 - 本機預覽：`python3 -m http.server 8000` 後開啟 `http://localhost:8000/`（Service Worker 需 HTTPS 或 localhost，直接雙擊 `index.html` 只能使用基本功能，無法離線安裝）。
-- 部署：放到任何 HTTPS 靜態主機即可（例如 GitHub Pages：Settings → Pages → Deploy from branch → `main` / root）。所有路徑皆為相對路徑，可部署在子目錄。
+- 部署：`.github/workflows/pages.yml` 會在推送到 `main` 時自動部署到 GitHub Pages（網址：`https://aiadminhq.github.io/leelee-shift-schedule/`）。首次使用需在 Settings → Pages → Source 選「GitHub Actions」。PR 只跑檔案檢查，不會部署。所有路徑皆為相對路徑，也可放到其他 HTTPS 靜態主機。
 - 手機開啟網址後「加入主畫面」即可像 App 一樣使用並離線開啟。
 - **發布新版本**：修改程式後請同步調整 `sw.js` 內的 `VERSION`，使用者開啟時會看到「有新版本可用」提示。
 
