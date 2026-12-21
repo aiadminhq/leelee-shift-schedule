@@ -6,6 +6,12 @@
 <meta name="theme-color" content="#101116">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="李李助手">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="個人排班月曆、工時與特休計算，以及每日業績與 VIP 獎金記錄，可離線使用。">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <title>李李班表與業績助手</title>
 <meta name="claude:search" content="手機版個人排班月曆與業績記錄工具：點日期選班別、計算當月工時目標與特休，並在「業績」分頁像簡易 Excel 一樣逐日輸入當日業績與成交 VIP 數，自動算出 VIP 獎金與本月總計。深色卡片介面、底部五個分頁，可匯出班表圖片、.xlsx 與 CSV。類似排班表、業績日報表、獎金試算表。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -181,6 +187,9 @@ input[type=range]{accent-color:var(--primary)}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:40;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90%}
 .toast.show{opacity:1}
 .hidden{display:none !important}
+.upd{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));width:min(496px,calc(100% - 24px));display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--primary);border-radius:14px;padding:10px 12px;font-size:14px;z-index:30;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.upd span{flex:1}
+.offl{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));background:var(--surface2);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;z-index:29}
 
 /* sales */
 .cell .sdot{position:absolute;top:5px;left:5px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
@@ -268,6 +277,8 @@ input[type=range]{accent-color:var(--primary)}
 
 <div class="mask" id="mask"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"></div>
+<div class="upd hidden" id="upd" role="status"><span>有新版本可用</span><button class="btn sm" id="updLater">稍後</button><button class="btn sm pri" id="updGo">立即更新</button></div>
+<div class="offl hidden" id="offl" role="status">離線中 · 資料仍會儲存在此裝置</div>
 <input type="file" id="importFile" accept="application/json,.json" class="hidden">
 
 <script>
@@ -630,9 +641,10 @@ function salesTable(sep){
   const ss=salesStats(cy,cm);out.push(['本月合計','',ss.amount,ss.vip,ss.bonus,ss.total,`VIP 單筆獎金 ${u}`]);
   return out.map(r=>r.map(q).join(sep)).join('\r\n');
 }
+const XLSX_URL='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 function loadXLSX(){
   if(window.XLSX)return Promise.resolve(window.XLSX);
-  return new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  return new Promise((res,rej)=>{const s=document.createElement('script');s.src=XLSX_URL;
     s.onload=()=>window.XLSX?res(window.XLSX):rej(new Error('xlsx'));s.onerror=()=>rej(new Error('xlsx'));document.head.appendChild(s)});
 }
 async function buildXlsx(){
@@ -891,7 +903,31 @@ $('#importFile').addEventListener('change',async e=>{
 /* ---------- boot ---------- */
 new MutationObserver(()=>{if(S.theme==='auto')applyTheme()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(S.theme==='auto')applyTheme()});
-applyTheme();setSync('off');setView('cal');
+applyTheme();setSync('off');setView(location.hash==='#sales'?'sales':'cal');
+addEventListener('hashchange',()=>{if(location.hash==='#sales')setView('sales')});
+
+/* ---------- PWA：Service Worker、更新提示、離線狀態 ---------- */
+(function pwa(){
+  const off=$('#offl'),upd=$('#upd');
+  const net=()=>off.classList.toggle('hidden',navigator.onLine!==false);
+  addEventListener('online',net);addEventListener('offline',net);net();
+  if(!('serviceWorker' in navigator)||!/^https:|^http:\/\/(localhost|127\.0\.0\.1)/.test(location.href))return;
+  let waiting=null,reloading=false;
+  const show=w=>{waiting=w;upd.classList.remove('hidden')};
+  $('#updLater').onclick=()=>upd.classList.add('hidden');
+  $('#updGo').onclick=()=>{if(waiting)waiting.postMessage({type:'SKIP_WAITING'});upd.classList.add('hidden')};
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading)return;reloading=true;location.reload()});
+  navigator.serviceWorker.register('./sw.js').then(reg=>{
+    if(reg.waiting&&navigator.serviceWorker.controller)show(reg.waiting);
+    reg.addEventListener('updatefound',()=>{const w=reg.installing;if(!w)return;
+      w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)show(w)})});
+    setInterval(()=>reg.update().catch(()=>{}),60*60*1000);
+    // 預先快取 SheetJS，讓離線時也能匯出 .xlsx
+    navigator.serviceWorker.ready.then(()=>{if(navigator.onLine)fetch(XLSX_URL,{mode:'cors'}).catch(()=>{})});
+  }).catch(()=>{});
+  // 請瀏覽器將本機資料標為持久保存，降低被系統清除的機會
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persisted().then(p=>p||navigator.storage.persist()).catch(()=>{});
+})();
 (function waitClaude(n){if(window.claude&&typeof window.claude.use==='function')return bootCloud();if(n>0)setTimeout(()=>waitClaude(n-1),250)})(20);
 </script>
 </body>
