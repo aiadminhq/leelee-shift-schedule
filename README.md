@@ -11,6 +11,7 @@
 - 簡易 Excel 風格每日明細表（Enter 下一列、Tab 下一格、本月合計列）
 - 匯出 `.xlsx`（含 SUM 與 VIP 獎金公式）、`.csv`、複製表格貼到 Excel；匯出 PNG 班表圖片與文字班表
 - 深淺色主題、JSON 備份／匯入（含業績資料）
+- **Google 試算表同步**：貼公開試算表連結即可唯讀讀取；加上 Apps Script 網址與同步密碼即可雙向同步（設定方式見 [`apps-script/README.md`](apps-script/README.md)）
 
 ## 計算規則
 | 項目 | 公式 |
@@ -25,6 +26,8 @@ index.html              主應用（單檔，含 CSS/JS）
 manifest.webmanifest    PWA 安裝資訊
 sw.js                   Service Worker（預快取、離線開啟、版本更新提示）
 icons/                  icon-192 / icon-512 / icon-maskable-512 / apple-touch-icon / icon.svg
+apps-script/Code.gs     Google 試算表同步後端（貼到試算表的 Apps Script）
+templates/              Google 試算表範本（.xlsx，上傳後轉成 Google 試算表）
 ```
 
 ## 資料

@@ -27,6 +27,7 @@ jobs:
           done
           node -e "JSON.parse(require('fs').readFileSync('manifest.webmanifest','utf8'))"
           node --check sw.js
+          cp apps-script/Code.gs "$RUNNER_TEMP/code.js" && node --check "$RUNNER_TEMP/code.js"
           grep -q 'rel="manifest"' index.html
 
       - name: Assemble site
