@@ -4,7 +4,7 @@
  * - 新版本安裝後進入 waiting，由頁面顯示「有新版本」提示，使用者確認後才切換
  * 更新程式碼時請同步調整 VERSION。
  */
-const VERSION = 'v2.1.0';
+const VERSION = 'v2.1.2';
 const CORE = `leelee-core-${VERSION}`;
 const RUNTIME = 'leelee-runtime-v1';
 const CORE_ASSETS = [
