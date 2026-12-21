@@ -85,11 +85,20 @@ function ensureSheets_(ss) {
 
   let m = ss.getSheetByName(SHEET_MONTH);
   if (!m) m = ss.insertSheet(SHEET_MONTH);
-  if (!m.getRange('B2').getFormula()) m.getRange('A1').setFormula(
-    '=QUERY({\'' + SHEET_DAYS + '\'!J2:J,\'' + SHEET_DAYS + '\'!D2:E,\'' + SHEET_DAYS + '\'!H2:I},' +
-    '"select Col1,sum(Col2),sum(Col3),sum(Col4),sum(Col5) where Col1 is not null group by Col1 order by Col1 desc ' +
-    'label Col1 \'月份\',sum(Col2) \'業績總額\',sum(Col3) \'VIP 數\',sum(Col4) \'VIP 獎金\',sum(Col5) \'本月總計\'",0)');
-  m.getRange('B:E').setNumberFormat('#,##0');
+  // 用 UNIQUE＋SUMIF（QUERY 在業績欄全空白時會把欄位判成文字而無法加總）
+  if (!m.getRange('B2').getFormula()) {
+    const D = "'" + SHEET_DAYS + "'!";
+    m.getRange('A1:F1').setValues([['月份', '業績總額', 'VIP 數', 'VIP 獎金', '本月總計', '有業績天數']]);
+    m.getRange('A2:F2').setFormulas([[
+      '=SORT(UNIQUE(FILTER(' + D + 'J2:J,' + D + 'J2:J<>"")),1,FALSE)',
+      '=ARRAYFORMULA(IF(A2:A="",,SUMIF(' + D + 'J2:J,A2:A,' + D + 'D2:D)))',
+      '=ARRAYFORMULA(IF(A2:A="",,SUMIF(' + D + 'J2:J,A2:A,' + D + 'E2:E)))',
+      '=ARRAYFORMULA(IF(A2:A="",,SUMIF(' + D + 'J2:J,A2:A,' + D + 'H2:H)))',
+      '=ARRAYFORMULA(IF(A2:A="",,SUMIF(' + D + 'J2:J,A2:A,' + D + 'I2:I)))',
+      '=ARRAYFORMULA(IF(A2:A="",,COUNTIFS(' + D + 'J2:J,A2:A,' + D + 'D2:D,">0")))'
+    ]]);
+  }
+  m.getRange('B:F').setNumberFormat('#,##0');
 
   let a = ss.getSheetByName(SHEET_APP);
   if (!a) {
